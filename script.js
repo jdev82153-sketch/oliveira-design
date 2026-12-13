@@ -122,15 +122,17 @@ el("nameInput").addEventListener("keydown", function (e) {
 });
 
 // ---------- AO ABRIR O SITE ----------
-// Se já estava logado, pede o nome. Se não, mostra o login.
+// O login já aparece por padrão. Se já estava logado, pede o nome.
 async function start() {
-  var result = await db.auth.getSession();
+  try {
+    var result = await db.auth.getSession();
 
-  if (result.data.session) {
-    el("nameInput").value = "";
-    showView(nameView);
-  } else {
-    showView(loginView);
+    if (result.data.session) {
+      el("nameInput").value = "";
+      showView(nameView);
+    }
+  } catch (e) {
+    // se der erro, continua mostrando o login
   }
 }
 
