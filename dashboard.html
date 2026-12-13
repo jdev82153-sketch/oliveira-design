@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard | Oliveira Design</title>
+  <link rel="stylesheet" href="dashboard.css?v=2">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.js"></script>
+</head>
+<body>
+
+  <div id="overlay" class="overlay"></div>
+
+  <aside id="sidebar" class="sidebar">
+    <img src="IMG_8397.png" alt="Oliveira Design" class="side-logo">
+
+    <nav class="nav">
+      <button class="nav-item active" data-page="dashboard">Dashboard</button>
+      <button class="nav-item" data-page="sales">Vendas</button>
+      <button class="nav-item" data-page="clients">Clientes</button>
+      <button class="nav-item" data-page="finance">Financeiro</button>
+      <button class="nav-item" data-page="goals">Metas mensais</button>
+      <button class="nav-item" data-page="prompts">Biblioteca de prompts</button>
+      <button class="nav-item" data-page="portfolio">Portfólio</button>
+      <button class="nav-item" data-page="settings">Configurações</button>
+    </nav>
+
+    <button id="logoutBtn" class="nav-item logout">Sair</button>
+  </aside>
+
+  <div class="content">
+    <header class="topbar">
+      <button id="menuBtn" class="menu-btn">Menu</button>
+      <span id="pageTitle" class="page-title">Dashboard</span>
+    </header>
+
+    <main class="main">
+
+      <!-- Dashboard -->
+      <div id="pageDashboard">
+        <h1 id="greeting" class="greeting"></h1>
+        <p id="todayText" class="muted"></p>
+
+        <div class="card">
+          <h2>Faturamento dos últimos 6 meses</h2>
+          <p id="chartNote" class="muted"></p>
+          <div class="chart-wrap">
+            <canvas id="revenueChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Páginas em breve -->
+      <div id="pageSoon" class="hidden">
+        <h1 id="soonTitle" class="greeting"></h1>
+        <p class="muted">Esta página fica pronta em breve.</p>
+      </div>
+
+    </main>
+  </div>
+
+  <script src="dashboard.js?v=2"></script>
+</body>
+</html>
