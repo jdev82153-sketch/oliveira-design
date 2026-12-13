@@ -1,16 +1,23 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { Plus, Pencil, Trash2, X, Save } from 'lucide-react'
+import {
+  Plus,
+  Pencil,
+  Trash2,
+  X,
+  Save
+} from 'lucide-react'
 
-const vendaInicial = {
-  descricao: '',
+const formularioInicial = {
+  servico: '',
   valor: '',
-  data: new Date().toISOString().slice(0, 10)
+  data: new Date().toISOString().slice(0, 10),
+  pagamento: 'Pix'
 }
 
 export default function Vendas() {
   const [vendas, setVendas] = useState([])
-  const [formulario, setFormulario] = useState(vendaInicial)
+  const [formulario, setFormulario] = useState(formularioInicial)
   const [editando, setEditando] = useState(null)
   const [mostrarFormulario, setMostrarFormulario] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -27,10 +34,9 @@ export default function Vendas() {
       .order('created_at', { ascending: false })
 
     if (error) {
-      setErro('Não foi possível carregar as vendas. Confira as colunas da tabela no Supabase.')
+      setErro('Não foi possível carregar as vendas.')
     } else {
       setVendas(data || [])
-      setErro('')
     }
 
     setLoading(false)
@@ -40,8 +46,8 @@ export default function Vendas() {
     carregarVendas()
   }, [])
 
-  function abrirNovo() {
-    setFormulario(vendaInicial)
+  function abrirNovaVenda() {
+    setFormulario(formularioInicial)
     setEditando(null)
     setMostrarFormulario(true)
     setErro('')
@@ -50,9 +56,10 @@ export default function Vendas() {
 
   function abrirEdicao(venda) {
     setFormulario({
-      descricao: venda.descricao || '',
+      servico: venda.servico || '',
       valor: venda.valor ?? '',
-      data: (venda.data || venda.data_venda || venda.created_at || '').slice(0, 10)
+      data: venda.data || '',
+      pagamento: venda.pagamento || 'Pix'
     })
 
     setEditando(venda.id)
@@ -66,31 +73,44 @@ export default function Vendas() {
     setErro('')
     setSucesso('')
 
-    const valor = Number(String(formulario.valor).replace(',', '.'))
+    const valor = Number(
+      String(formulario.valor).replace(',', '.')
+    )
 
-    if (!formulario.descricao.trim() || !Number.isFinite(valor) || valor <= 0) {
-      setErro('Informe uma descrição e um valor válido.')
+    if (
+      !formulario.servico.trim() ||
+      !Number.isFinite(valor) ||
+      valor <= 0 ||
+      !formulario.data
+    ) {
+      setErro('Preencha todos os campos corretamente.')
       return
     }
 
     setSalvando(true)
 
     const dados = {
-      descricao: formulario.descricao.trim(),
+      servico: formulario.servico.trim(),
       valor,
-      data: formulario.data
+      data: formulario.data,
+      pagamento: formulario.pagamento
     }
 
     const resultado = editando
-      ? await supabase.from('vendas').update(dados).eq('id', editando)
-      : await supabase.from('vendas').insert([dados])
+      ? await supabase
+          .from('vendas')
+          .update(dados)
+          .eq('id', editando)
+      : await supabase
+          .from('vendas')
+          .insert([dados])
 
     if (resultado.error) {
-      setErro('Erro ao salvar. Precisamos conferir os nomes das colunas da tabela vendas no Supabase.')
+      setErro('Erro ao salvar a venda. Confira as permissões e os campos do banco.')
     } else {
       setSucesso('Venda salva com sucesso!')
       setMostrarFormulario(false)
-      setFormulario(vendaInicial)
+      setFormulario(formularioInicial)
       setEditando(null)
       await carregarVendas()
     }
@@ -99,9 +119,9 @@ export default function Vendas() {
   }
 
   async function excluirVenda(id) {
-    const confirmar = window.confirm('Deseja realmente excluir esta venda?')
-
-    if (!confirmar) return
+    if (!window.confirm('Deseja realmente excluir esta venda?')) {
+      return
+    }
 
     const { error } = await supabase
       .from('vendas')
@@ -123,6 +143,14 @@ export default function Vendas() {
     })
   }
 
+  function formatarData(data) {
+    if (!data) return 'Sem data'
+
+    return new Date(
+      data.slice(0, 10) + 'T12:00:00'
+    ).toLocaleDateString('pt-BR')
+  }
+
   return (
     <div className="space-y-7">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -130,14 +158,18 @@ export default function Vendas() {
           <p className="text-sm font-semibold text-orange-500">
             CONTROLE FINANCEIRO
           </p>
-          <h1 className="text-3xl font-bold mt-2">Vendas</h1>
+
+          <h1 className="text-3xl font-bold mt-2">
+            Vendas
+          </h1>
+
           <p className="text-gray-400 mt-2">
             Cadastre e acompanhe suas vendas.
           </p>
         </div>
 
         <button
-          onClick={abrirNovo}
+          onClick={abrirNovaVenda}
           className="flex items-center gap-2 bg-orange-500 hover:bg-orange-600 text-black font-semibold px-5 py-3 rounded-xl"
         >
           <Plus size={19} />
@@ -175,13 +207,14 @@ export default function Vendas() {
           <form onSubmit={salvarVenda} className="space-y-4">
             <div>
               <label className="block text-sm text-gray-400 mb-2">
-                Descrição da venda
+                Serviço vendido
               </label>
+
               <input
-                value={formulario.descricao}
+                value={formulario.servico}
                 onChange={(e) => setFormulario({
                   ...formulario,
-                  descricao: e.target.value
+                  servico: e.target.value
                 })}
                 placeholder="Ex.: Criação de arte para Instagram"
                 className="w-full bg-[#090909] border border-white/10 rounded-xl p-4 text-white outline-none focus:border-orange-500"
@@ -193,6 +226,7 @@ export default function Vendas() {
               <label className="block text-sm text-gray-400 mb-2">
                 Valor (R$)
               </label>
+
               <input
                 type="number"
                 step="0.01"
@@ -202,7 +236,7 @@ export default function Vendas() {
                   ...formulario,
                   valor: e.target.value
                 })}
-                placeholder="150,00"
+                placeholder="150.00"
                 className="w-full bg-[#090909] border border-white/10 rounded-xl p-4 text-white outline-none focus:border-orange-500"
                 required
               />
@@ -212,6 +246,7 @@ export default function Vendas() {
               <label className="block text-sm text-gray-400 mb-2">
                 Data da venda
               </label>
+
               <input
                 type="date"
                 value={formulario.data}
@@ -222,6 +257,28 @@ export default function Vendas() {
                 className="w-full bg-[#090909] border border-white/10 rounded-xl p-4 text-white outline-none focus:border-orange-500"
                 required
               />
+            </div>
+
+            <div>
+              <label className="block text-sm text-gray-400 mb-2">
+                Forma de pagamento
+              </label>
+
+              <select
+                value={formulario.pagamento}
+                onChange={(e) => setFormulario({
+                  ...formulario,
+                  pagamento: e.target.value
+                })}
+                className="w-full bg-[#090909] border border-white/10 rounded-xl p-4 text-white outline-none focus:border-orange-500"
+              >
+                <option value="Pix">Pix</option>
+                <option value="Dinheiro">Dinheiro</option>
+                <option value="Cartão de crédito">Cartão de crédito</option>
+                <option value="Cartão de débito">Cartão de débito</option>
+                <option value="Transferência">Transferência</option>
+                <option value="Outro">Outro</option>
+              </select>
             </div>
 
             <button
@@ -238,16 +295,21 @@ export default function Vendas() {
 
       <div className="bg-[#151515] border border-white/10 rounded-2xl overflow-hidden">
         <div className="p-5 border-b border-white/10">
-          <h2 className="text-lg font-bold">Histórico de vendas</h2>
+          <h2 className="text-lg font-bold">
+            Histórico de vendas
+          </h2>
         </div>
 
         {loading ? (
-          <p className="p-6 text-gray-400">Carregando vendas...</p>
+          <p className="p-6 text-gray-400">
+            Carregando vendas...
+          </p>
         ) : vendas.length === 0 ? (
           <div className="p-10 text-center">
             <p className="text-gray-300 font-semibold">
               Nenhuma venda cadastrada
             </p>
+
             <p className="text-gray-500 text-sm mt-2">
               Toque em Nova venda para começar.
             </p>
@@ -261,15 +323,17 @@ export default function Vendas() {
               >
                 <div>
                   <p className="font-semibold">
-                    {venda.descricao || 'Venda'}
+                    {venda.servico}
                   </p>
+
                   <p className="text-gray-500 text-sm mt-1">
-                    {venda.data || venda.data_venda || venda.created_at
-                      ? new Date(
-                          (venda.data || venda.data_venda || venda.created_at).slice(0, 10) + 'T12:00:00'
-                        ).toLocaleDateString('pt-BR')
-                      : 'Sem data'}
+                    {formatarData(venda.data)}
                   </p>
+
+                  <p className="text-gray-400 text-sm mt-1">
+                    Pagamento: {venda.pagamento || 'Não informado'}
+                  </p>
+
                   <p className="text-orange-500 font-bold mt-2">
                     {moeda(venda.valor)}
                   </p>
