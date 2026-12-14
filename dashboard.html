@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Dashboard | Oliveira Design</title>
-  <link rel="stylesheet" href="dashboard.css?v=6">
+  <link rel="stylesheet" href="dashboard.css?v=7">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.js"></script>
 </head>
@@ -13,7 +13,7 @@
   <div id="overlay" class="overlay"></div>
 
   <aside id="sidebar" class="sidebar">
-    <img src="IMG_8397.png" alt="Oliveira Design" class="side-logo">
+    <img id="sideLogo" src="IMG_8397.png" alt="Oliveira Design" class="side-logo">
 
     <nav class="nav">
       <button class="nav-item active" data-page="dashboard">Dashboard</button>
@@ -33,6 +33,7 @@
     <header class="topbar">
       <button id="menuBtn" class="menu-btn">Menu</button>
       <span id="pageTitle" class="page-title">Dashboard</span>
+      <span id="agencyName" class="agency-name"></span>
     </header>
 
     <main class="main">
@@ -225,6 +226,102 @@
         <div id="goalsList" class="list"></div>
       </div>
 
+      <!-- Biblioteca de prompts -->
+      <div id="pagePrompts" class="hidden">
+        <div class="page-head">
+          <div>
+            <h1 id="promptGreeting" class="greeting"></h1>
+            <p class="muted">Guarde aqui os prompts que você usa para criar as artes dos clientes.</p>
+          </div>
+          <button id="newPromptBtn" class="btn-orange">Novo prompt</button>
+        </div>
+
+        <input id="promptSearch" class="input search" type="search" placeholder="Pesquisar por título, descrição ou conteúdo...">
+
+        <div class="filters">
+          <div>
+            <label for="promptFilterCategory">Categoria</label>
+            <select id="promptFilterCategory" class="input"></select>
+          </div>
+        </div>
+
+        <p id="promptsMsg" class="muted"></p>
+        <div id="promptsList" class="list"></div>
+      </div>
+
+      <!-- Portfólio -->
+      <div id="pagePortfolio" class="hidden">
+        <div class="page-head">
+          <div>
+            <h1 class="greeting">Portfólio</h1>
+            <p id="portfolioCount" class="muted"></p>
+          </div>
+          <button id="newProjectBtn" class="btn-orange">Novo projeto</button>
+        </div>
+
+        <input id="projectSearch" class="input search" type="search" placeholder="Pesquisar por nome, cliente ou descrição...">
+
+        <div class="filters">
+          <div>
+            <label for="projectFilterCategory">Categoria</label>
+            <select id="projectFilterCategory" class="input"></select>
+          </div>
+        </div>
+
+        <p id="portfolioMsg" class="muted"></p>
+        <div id="gallery" class="gallery"></div>
+      </div>
+
+      <!-- Configurações -->
+      <div id="pageSettings" class="hidden">
+        <div class="page-head">
+          <div>
+            <h1 class="greeting">Configurações</h1>
+            <p class="muted">Dados da agência, do administrador e preferências do sistema.</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Agência</h2>
+          <label for="setAgencyName">Nome da agência</label>
+          <input id="setAgencyName" class="input" type="text" autocomplete="off">
+
+          <label for="setLogo">Logotipo</label>
+          <img id="logoPreview" class="preview hidden" alt="Logotipo">
+          <input id="setLogo" class="input" type="file" accept="image/png,image/jpeg,image/webp">
+        </div>
+
+        <div class="card">
+          <h2>Administrador</h2>
+          <label for="setAdminName">Nome</label>
+          <input id="setAdminName" class="input" type="text" autocomplete="off">
+
+          <label for="setAdminEmail">E-mail de acesso</label>
+          <input id="setAdminEmail" class="input" type="text" disabled>
+        </div>
+
+        <div class="card">
+          <h2>Preferências</h2>
+          <label class="check"><input id="setShowSummary" type="checkbox"> Mostrar o resumo ao abrir o dashboard</label>
+          <label class="check"><input id="setAnimations" type="checkbox"> Animações do sistema</label>
+        </div>
+
+        <p id="settingsMsg" class="form-msg"></p>
+        <button id="settingsSave" class="btn-orange">Salvar configurações</button>
+
+        <div class="card">
+          <h2>Alterar senha</h2>
+          <p id="passMsg" class="form-msg"></p>
+          <label for="newPassword">Nova senha (mínimo 8 caracteres)</label>
+          <input id="newPassword" class="input" type="password" autocomplete="new-password">
+          <label for="newPassword2">Repita a nova senha</label>
+          <input id="newPassword2" class="input" type="password" autocomplete="new-password">
+          <div class="modal-actions">
+            <button id="passSave" class="btn-orange">Alterar senha</button>
+          </div>
+        </div>
+      </div>
+
       <!-- Páginas em breve -->
       <div id="pageSoon" class="hidden">
         <h1 id="soonTitle" class="greeting"></h1>
@@ -366,6 +463,76 @@
     </div>
   </div>
 
-  <script src="dashboard.js?v=6"></script>
+  <!-- Janela: prompt -->
+  <div id="promptModal" class="modal hidden">
+    <div class="modal-box">
+      <h2 id="promptModalTitle">Novo prompt</h2>
+      <p id="promptFormMsg" class="form-msg"></p>
+
+      <label for="promptTitle">Título *</label>
+      <input id="promptTitle" class="input" type="text" autocomplete="off">
+
+      <label for="promptCategory">Categoria *</label>
+      <select id="promptCategory" class="input"></select>
+
+      <label for="promptDescription">Descrição</label>
+      <input id="promptDescription" class="input" type="text" autocomplete="off">
+
+      <label for="promptContent">Conteúdo do prompt *</label>
+      <textarea id="promptContent" class="input" rows="8"></textarea>
+
+      <label for="promptImage">Imagem de referência (opcional)</label>
+      <img id="promptPreview" class="preview hidden" alt="Referência">
+      <input id="promptImage" class="input" type="file" accept="image/png,image/jpeg,image/webp">
+      <button id="promptRemoveImage" class="btn-danger small hidden">Remover imagem</button>
+
+      <div class="modal-actions">
+        <button id="promptCancel" class="btn-ghost">Cancelar</button>
+        <button id="promptSave" class="btn-orange">Salvar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Janela: projeto do portfólio -->
+  <div id="projectModal" class="modal hidden">
+    <div class="modal-box">
+      <h2 id="projectModalTitle">Novo projeto</h2>
+      <p id="projectFormMsg" class="form-msg"></p>
+
+      <label for="projectImage">Imagem *</label>
+      <img id="projectPreview" class="preview hidden" alt="Projeto">
+      <input id="projectImage" class="input" type="file" accept="image/png,image/jpeg,image/webp">
+
+      <label for="projectName">Nome do projeto *</label>
+      <input id="projectName" class="input" type="text" autocomplete="off">
+
+      <label for="projectCategory">Categoria *</label>
+      <select id="projectCategory" class="input"></select>
+
+      <label for="projectClient">Nome do cliente</label>
+      <input id="projectClient" class="input" type="text" autocomplete="off">
+
+      <label for="projectDescription">Descrição</label>
+      <textarea id="projectDescription" class="input" rows="3"></textarea>
+
+      <div class="modal-actions">
+        <button id="projectCancel" class="btn-ghost">Cancelar</button>
+        <button id="projectSave" class="btn-orange">Salvar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Janela: ver imagem em tamanho maior -->
+  <div id="viewerModal" class="modal hidden">
+    <div class="modal-box wide">
+      <img id="viewerImg" class="viewer-img" alt="">
+      <h2 id="viewerTitle"></h2>
+      <p id="viewerMeta" class="muted"></p>
+      <p id="viewerDesc" class="viewer-desc"></p>
+      <div id="viewerActions" class="modal-actions"></div>
+    </div>
+  </div>
+
+  <script src="dashboard.js?v=7"></script>
 </body>
 </html>
