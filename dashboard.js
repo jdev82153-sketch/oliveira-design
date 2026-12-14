@@ -72,7 +72,8 @@ function closeMenu() {
 
 var pageBoxes = {
   dashboard: "pageDashboard",
-  clients: "pageClients"
+  clients: "pageClients",
+  sales: "pageSales"
 };
 
 function goToPage(page) {
@@ -83,8 +84,9 @@ function goToPage(page) {
 
   el("pageTitle").textContent = pageNames[page];
 
-  el("pageDashboard").classList.add("hidden");
-  el("pageClients").classList.add("hidden");
+  for (var key in pageBoxes) {
+    el(pageBoxes[key]).classList.add("hidden");
+  }
   el("pageSoon").classList.add("hidden");
 
   if (pageBoxes[page]) {
@@ -94,7 +96,9 @@ function goToPage(page) {
     el("soonTitle").textContent = pageNames[page];
   }
 
+  if (page === "dashboard") loadRevenueChart();
   if (page === "clients") loadClients();
+  if (page === "sales") loadSales();
 
   closeMenu();
 }
@@ -125,7 +129,7 @@ el("logoutBtn").onclick = async function () {
 
 // ---------- GRÁFICO DE FATURAMENTO ----------
 // Lê a tabela "sales" (colunas: sale_date e amount).
-// Enquanto a tabela não existir, o gráfico aparece zerado.
+// Vendas canceladas não entram na soma.
 async function loadRevenueChart() {
   var labels = [];
   var keys = [];
@@ -144,13 +148,14 @@ async function loadRevenueChart() {
   }
 
   var note = "";
-  var result = await db.from("sales").select("sale_date, amount").gte("sale_date", keys[0] + "-01");
+  var result = await db.from("sales").select("sale_date, amount, payment_status").gte("sale_date", keys[0] + "-01");
 
   if (result.error) {
-    note = "Os valores aparecem aqui assim que a página de Vendas for criada.";
+    note = "Não foi possível carregar as vendas.";
   } else {
     var any = false;
     for (var r = 0; r < result.data.length; r++) {
+      if (result.data[r].payment_status === "cancelado") continue;
       var idx = keys.indexOf(String(result.data[r].sale_date).slice(0, 7));
       if (idx >= 0) {
         totals[idx] += Number(result.data[r].amount) || 0;
@@ -393,7 +398,7 @@ async function openHistory(client) {
   box.innerHTML = "";
 
   if (result.error) {
-    box.appendChild(makeEl("p", "muted", "O histórico aparece aqui assim que a página de Vendas for criada."));
+    box.appendChild(makeEl("p", "muted", "Não foi possível carregar o histórico."));
     return;
   }
 
@@ -416,6 +421,297 @@ async function openHistory(client) {
 el("historyClose").onclick = function () {
   el("historyModal").classList.add("hidden");
 };
+
+// ---------- VENDAS ----------
+var sales = [];
+var salesClients = [];
+var salesLoadError = false;
+var editingSaleId = null;
+
+var statusNames = {
+  pendente: "Pendente",
+  pago: "Pago",
+  cancelado: "Cancelado"
+};
+
+function todayString() {
+  var d = new Date();
+  var month = String(d.getMonth() + 1).padStart(2, "0");
+  var day = String(d.getDate()).padStart(2, "0");
+  return d.getFullYear() + "-" + month + "-" + day;
+}
+
+// Aceita "1500", "1500,50" e "1.500,50"
+function parseMoney(text) {
+  var s = String(text).trim();
+  if (s.indexOf(",") !== -1) {
+    s = s.replace(/\./g, "").replace(",", ".");
+  }
+  var n = parseFloat(s);
+  return isNaN(n) ? null : n;
+}
+
+function clientNameById(id) {
+  for (var i = 0; i < salesClients.length; i++) {
+    if (salesClients[i].id === id) return salesClients[i].name;
+  }
+  return "Cliente removido";
+}
+
+async function loadSales() {
+  el("salesMsg").textContent = "Carregando...";
+
+  var results = await Promise.all([
+    db.from("sales").select("*").order("sale_date", { ascending: false }).order("created_at", { ascending: false }),
+    db.from("clients").select("id, name").order("name")
+  ]);
+
+  if (results[0].error || results[1].error) {
+    sales = [];
+    salesClients = [];
+    salesLoadError = true;
+  } else {
+    sales = results[0].data;
+    salesClients = results[1].data;
+    salesLoadError = false;
+  }
+
+  fillSaleSelects();
+  renderSales();
+}
+
+function addOption(select, value, label) {
+  var opt = document.createElement("option");
+  opt.value = value;
+  opt.textContent = label;
+  select.appendChild(opt);
+}
+
+function fillSaleSelects() {
+  var filterClient = el("filterClient");
+  var filterService = el("filterService");
+  var saleClient = el("saleClient");
+  var keepClient = filterClient.value;
+  var keepService = filterService.value;
+
+  filterClient.innerHTML = "";
+  filterService.innerHTML = "";
+  saleClient.innerHTML = "";
+  el("serviceOptions").innerHTML = "";
+
+  addOption(filterClient, "", "Todos");
+  addOption(filterService, "", "Todos");
+  addOption(saleClient, "", "Escolha o cliente");
+
+  salesClients.forEach(function (c) {
+    addOption(filterClient, c.id, c.name);
+    addOption(saleClient, c.id, c.name);
+  });
+
+  var services = [];
+  sales.forEach(function (s) {
+    if (s.service && services.indexOf(s.service) === -1) services.push(s.service);
+  });
+  services.sort();
+
+  services.forEach(function (name) {
+    addOption(filterService, name, name);
+    var opt = document.createElement("option");
+    opt.value = name;
+    el("serviceOptions").appendChild(opt);
+  });
+
+  filterClient.value = keepClient;
+  filterService.value = keepService;
+}
+
+function renderSales() {
+  var term = el("saleSearch").value.trim().toLowerCase();
+  var fClient = el("filterClient").value;
+  var fService = el("filterService").value;
+  var fStatus = el("filterStatus").value;
+  var fFrom = el("filterFrom").value;
+  var fTo = el("filterTo").value;
+
+  var list = el("salesList");
+  list.innerHTML = "";
+
+  var shown = sales.filter(function (s) {
+    if (fClient && s.client_id !== fClient) return false;
+    if (fService && s.service !== fService) return false;
+    if (fStatus && s.payment_status !== fStatus) return false;
+    if (fFrom && s.sale_date < fFrom) return false;
+    if (fTo && s.sale_date > fTo) return false;
+
+    var text = [s.service, clientNameById(s.client_id), s.notes].join(" ").toLowerCase();
+    return text.indexOf(term) !== -1;
+  });
+
+  var total = 0;
+  shown.forEach(function (s) {
+    if (s.payment_status !== "cancelado") total += Number(s.amount) || 0;
+  });
+
+  el("salesSummary").textContent =
+    shown.length + (shown.length === 1 ? " venda" : " vendas") +
+    " · Total (sem canceladas): " + formatMoney(total);
+
+  if (salesLoadError) {
+    el("salesMsg").textContent = "Não foi possível carregar as vendas.";
+  } else if (shown.length === 0) {
+    el("salesMsg").textContent = sales.length === 0
+      ? "Nenhuma venda cadastrada ainda."
+      : "Nenhuma venda encontrada.";
+  } else {
+    el("salesMsg").textContent = "";
+  }
+
+  shown.forEach(function (s) {
+    var card = makeEl("div", "client-card");
+
+    var top = makeEl("div", "sale-top");
+    var left = makeEl("div");
+    left.appendChild(makeEl("div", "client-name", s.service));
+    left.appendChild(makeEl("div", "client-company", clientNameById(s.client_id)));
+    top.appendChild(left);
+    top.appendChild(makeEl("div", "sale-amount", formatMoney(s.amount)));
+    card.appendChild(top);
+
+    var info = makeEl("div", "client-info");
+    info.appendChild(makeEl("span", "", "Data: " + formatSaleDate(s.sale_date)));
+    if (s.payment_method) info.appendChild(makeEl("span", "", "Pagamento: " + s.payment_method));
+    if (s.notes) info.appendChild(makeEl("span", "", "Obs.: " + s.notes));
+    card.appendChild(info);
+
+    card.appendChild(makeEl("span", "badge badge-" + s.payment_status, statusNames[s.payment_status] || s.payment_status));
+
+    var actions = makeEl("div", "client-actions");
+
+    var editBtn = makeEl("button", "btn-ghost", "Editar");
+    editBtn.onclick = function () { openSaleForm(s); };
+
+    var deleteBtn = makeEl("button", "btn-danger", "Excluir");
+    deleteBtn.onclick = function () { deleteSale(s); };
+
+    actions.appendChild(editBtn);
+    actions.appendChild(deleteBtn);
+    card.appendChild(actions);
+
+    list.appendChild(card);
+  });
+}
+
+// Pesquisa e filtros
+["saleSearch", "filterClient", "filterService", "filterStatus", "filterFrom", "filterTo"].forEach(function (id) {
+  el(id).addEventListener("input", renderSales);
+  el(id).addEventListener("change", renderSales);
+});
+
+el("clearFilters").onclick = function () {
+  el("saleSearch").value = "";
+  el("filterClient").value = "";
+  el("filterService").value = "";
+  el("filterStatus").value = "";
+  el("filterFrom").value = "";
+  el("filterTo").value = "";
+  renderSales();
+};
+
+// Janela de cadastro / edição
+function openSaleForm(sale) {
+  editingSaleId = sale ? sale.id : null;
+  el("saleModalTitle").textContent = sale ? "Editar venda" : "Nova venda";
+  el("saleClient").value = sale ? sale.client_id : "";
+  el("saleService").value = sale ? sale.service || "" : "";
+  el("saleAmount").value = sale ? String(sale.amount).replace(".", ",") : "";
+  el("saleDate").value = sale ? sale.sale_date : todayString();
+  el("saleMethod").value = sale ? sale.payment_method || "" : "";
+  el("saleStatus").value = sale ? sale.payment_status : "pendente";
+  el("saleNotes").value = sale ? sale.notes || "" : "";
+
+  el("saleFormMsg").textContent = salesClients.length === 0
+    ? "Cadastre um cliente antes de registrar uma venda."
+    : "";
+
+  el("saleModal").classList.remove("hidden");
+}
+
+function closeSaleForm() {
+  el("saleModal").classList.add("hidden");
+}
+
+el("newSaleBtn").onclick = function () { openSaleForm(null); };
+el("saleCancel").onclick = closeSaleForm;
+
+el("saleSave").onclick = async function () {
+  var clientId = el("saleClient").value;
+  var service = el("saleService").value.trim();
+  var amount = parseMoney(el("saleAmount").value);
+  var date = el("saleDate").value;
+
+  if (!clientId) {
+    el("saleFormMsg").textContent = "Escolha o cliente.";
+    return;
+  }
+  if (!service) {
+    el("saleFormMsg").textContent = "Digite o serviço contratado.";
+    return;
+  }
+  if (amount === null || amount < 0) {
+    el("saleFormMsg").textContent = "Digite um valor válido.";
+    return;
+  }
+  if (!date) {
+    el("saleFormMsg").textContent = "Escolha a data da venda.";
+    return;
+  }
+
+  var data = {
+    client_id: clientId,
+    service: service,
+    amount: amount,
+    sale_date: date,
+    payment_method: el("saleMethod").value || null,
+    payment_status: el("saleStatus").value,
+    notes: el("saleNotes").value.trim() || null
+  };
+
+  var btn = el("saleSave");
+  btn.disabled = true;
+  btn.textContent = "Salvando...";
+
+  var result;
+  if (editingSaleId) {
+    result = await db.from("sales").update(data).eq("id", editingSaleId);
+  } else {
+    result = await db.from("sales").insert(data);
+  }
+
+  btn.disabled = false;
+  btn.textContent = "Salvar";
+
+  if (result.error) {
+    el("saleFormMsg").textContent = "Não foi possível salvar. Tente de novo.";
+    return;
+  }
+
+  closeSaleForm();
+  loadSales();
+};
+
+// Excluir
+async function deleteSale(sale) {
+  if (!confirm("Excluir a venda de " + clientNameById(sale.client_id) + " (" + sale.service + ")?")) return;
+
+  var result = await db.from("sales").delete().eq("id", sale.id);
+
+  if (result.error) {
+    alert("Não foi possível excluir esta venda.");
+    return;
+  }
+
+  loadSales();
+}
 
 // ---------- INÍCIO ----------
 async function start() {
