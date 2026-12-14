@@ -917,3 +917,7 @@ body.no-motion *::after {
   animation: none !important;
   transition: none !important;
 }
+.rank-row { margin-bottom: 16px; }
+.rank-top { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 6px; font-size: 15px; }
+.rank-bar { height: 8px; background: #2a2a2a; border-radius: 99px; overflow: hidden; }
+.rank-fill { height: 100%; width: 0; background: #f97316; border-radius: 99px; transition: width 1s ease; }
