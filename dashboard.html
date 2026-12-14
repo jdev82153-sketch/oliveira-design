@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Dashboard | Oliveira Design</title>
   <link rel="stylesheet" href="dashboard.css?v=8">
+  <link rel="stylesheet" href="extras.css?v=1">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.js"></script>
 </head>
@@ -23,6 +24,7 @@
       <button class="nav-item" data-page="goals">Metas mensais</button>
       <button class="nav-item" data-page="prompts">Biblioteca de prompts</button>
       <button class="nav-item" data-page="portfolio">Portfólio</button>
+      <button class="nav-item" data-page="team">Equipe</button>
       <button class="nav-item" data-page="settings">Configurações</button>
     </nav>
 
@@ -33,6 +35,7 @@
     <header class="topbar">
       <button id="menuBtn" class="menu-btn">Menu</button>
       <span id="pageTitle" class="page-title">Dashboard</span>
+      <span id="onlineBadge" class="online-badge"></span>
       <span id="agencyName" class="agency-name"></span>
     </header>
 
@@ -328,6 +331,42 @@
         </div>
       </div>
 
+      <!-- Equipe -->
+      <div id="pageTeam" class="hidden">
+        <div class="page-head">
+          <div>
+            <h1 class="greeting">Equipe</h1>
+            <p id="onlineList" class="muted"></p>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Reuniões</h2>
+          <div id="meetingForm" class="hidden">
+            <p id="meetingFormMsg" class="form-msg"></p>
+            <label for="meetingTitle">Título</label>
+            <input id="meetingTitle" class="input" type="text" autocomplete="off">
+            <label for="meetingWhen">Dia e hora</label>
+            <input id="meetingWhen" class="input" type="datetime-local">
+            <label for="meetingNotes">Aviso (opcional)</label>
+            <input id="meetingNotes" class="input" type="text" autocomplete="off">
+            <button id="meetingSave" class="btn-orange">Marcar reunião</button>
+          </div>
+          <p id="meetingsMsg" class="muted"></p>
+          <div id="meetingsList" class="list"></div>
+        </div>
+
+        <div class="card">
+          <h2>Chat da equipe</h2>
+          <div id="chatBox" class="chat-box"></div>
+          <p id="chatMsg" class="muted"></p>
+          <div class="chat-form">
+            <input id="chatInput" class="input" type="text" autocomplete="off" placeholder="Escreva uma mensagem...">
+            <button id="chatSend" class="btn-orange">Enviar</button>
+          </div>
+        </div>
+      </div>
+
       <!-- Páginas em breve -->
       <div id="pageSoon" class="hidden">
         <h1 id="soonTitle" class="greeting"></h1>
@@ -540,5 +579,6 @@
   </div>
 
   <script src="dashboard.js?v=8"></script>
+  <script src="extras.js?v=1"></script>
 </body>
 </html>
