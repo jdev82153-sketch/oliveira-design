@@ -10,6 +10,15 @@ function el(id) {
 }
 
 var revenueChart = null;
+var currentUserName = "";
+var settings = {
+  agency_name: "",
+  admin_name: "",
+  logo_path: null,
+  show_summary: true,
+  animations: true
+};
+var logoUrl = "";
 
 // ---------- PROTEÇÃO ----------
 // Sem login, volta para a tela de login.
@@ -43,6 +52,7 @@ function setupHeader() {
     return false;
   }
 
+  currentUserName = name;
   el("greeting").textContent = "Olá, " + name;
   el("todayText").textContent = new Date().toLocaleDateString("pt-BR", {
     weekday: "long",
@@ -75,7 +85,10 @@ var pageBoxes = {
   clients: "pageClients",
   sales: "pageSales",
   finance: "pageFinance",
-  goals: "pageGoals"
+  goals: "pageGoals",
+  prompts: "pagePrompts",
+  portfolio: "pagePortfolio",
+  settings: "pageSettings"
 };
 
 function goToPage(page) {
@@ -103,6 +116,9 @@ function goToPage(page) {
   if (page === "sales") loadSales();
   if (page === "finance") loadFinance();
   if (page === "goals") loadGoals();
+  if (page === "prompts") loadPrompts();
+  if (page === "portfolio") loadPortfolio();
+  if (page === "settings") loadSettingsPage();
 
   closeMenu();
 }
@@ -208,6 +224,8 @@ async function loadRevenueChart() {
 
   if (revenueChart) revenueChart.destroy();
 
+  var motion = settings.animations !== false;
+
   var stagger = function (ctx) {
     return ctx.type === "data" && ctx.mode === "default" ? ctx.dataIndex * 140 : 0;
   };
@@ -222,21 +240,21 @@ async function loadRevenueChart() {
           data: paid,
           backgroundColor: "#f97316",
           borderRadius: 4,
-          animation: { duration: 1800, easing: "easeOutBounce", delay: stagger }
+          animation: motion ? { duration: 1800, easing: "easeOutBounce", delay: stagger } : false
         },
         {
           label: "A receber",
           data: pending,
           backgroundColor: "rgba(138, 138, 138, 0.45)",
           borderRadius: 4,
-          animation: { duration: 900, easing: "easeOutQuart", delay: stagger }
+          animation: motion ? { duration: 900, easing: "easeOutQuart", delay: stagger } : false
         }
       ]
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      animation: { duration: 1800, easing: "easeOutBounce", delay: stagger },
+      animation: motion ? { duration: 1800, easing: "easeOutBounce", delay: stagger } : false,
       plugins: {
         legend: {
           display: true,
@@ -270,7 +288,7 @@ async function loadRevenueChart() {
   });
 
   // Notificação com o resumo (aparece uma vez por visita)
-  if (!result.error && count > 0 && !toastShown) {
+  if (!result.error && count > 0 && !toastShown && settings.show_summary !== false) {
     toastShown = true;
     setTimeout(function () {
       showToast(
@@ -1367,11 +1385,791 @@ async function deleteGoal(goal, key) {
   loadGoals();
 }
 
+// ---------- IMAGENS (ajuda) ----------
+// Reduz a imagem antes de enviar (mais rápido e economiza espaço)
+function resizeImage(file, maxSize) {
+  return new Promise(function (resolve, reject) {
+    var url = URL.createObjectURL(file);
+    var img = new Image();
+
+    img.onload = function () {
+      var scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+      var w = Math.round(img.width * scale);
+      var h = Math.round(img.height * scale);
+      var canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+
+      var type = file.type === "image/png" ? "image/png" : "image/jpeg";
+      var ctx = canvas.getContext("2d");
+      if (type === "image/jpeg") {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, w, h);
+      }
+      ctx.drawImage(img, 0, 0, w, h);
+
+      canvas.toBlob(function (blob) {
+        URL.revokeObjectURL(url);
+        if (blob) resolve({ blob: blob, type: type });
+        else reject(new Error("Falha ao preparar a imagem."));
+      }, type, 0.88);
+    };
+
+    img.onerror = function () {
+      URL.revokeObjectURL(url);
+      reject(new Error("Não foi possível ler a imagem."));
+    };
+
+    img.src = url;
+  });
+}
+
+function newFileName(type) {
+  var id = window.crypto && crypto.randomUUID
+    ? crypto.randomUUID()
+    : String(Date.now()) + Math.random().toString(16).slice(2);
+  return id + (type === "image/png" ? ".png" : ".jpg");
+}
+
+async function uploadImage(bucket, file, maxSize) {
+  var prepared = await resizeImage(file, maxSize);
+  var path = newFileName(prepared.type);
+
+  var result = await db.storage.from(bucket).upload(path, prepared.blob, {
+    contentType: prepared.type,
+    upsert: false
+  });
+
+  if (result.error) throw new Error("Falha no envio da imagem.");
+  return path;
+}
+
+async function removeImage(bucket, path) {
+  if (!path) return;
+  try {
+    await db.storage.from(bucket).remove([path]);
+  } catch (e) {}
+}
+
+// Links temporários (os arquivos são privados)
+async function signedUrlMap(bucket, paths) {
+  var map = {};
+  var list = paths.filter(function (p) { return !!p; });
+  if (list.length === 0) return map;
+
+  var result = await db.storage.from(bucket).createSignedUrls(list, 3600);
+  if (!result.error && result.data) {
+    result.data.forEach(function (item) {
+      if (item.signedUrl) map[item.path] = item.signedUrl;
+    });
+  }
+  return map;
+}
+
+// Mostra a imagem escolhida antes de salvar
+function showFilePreview(input, previewEl, onFile) {
+  input.addEventListener("change", function () {
+    var file = input.files && input.files[0];
+    if (!file) return;
+    previewEl.src = URL.createObjectURL(file);
+    previewEl.classList.remove("hidden");
+    onFile(file);
+  });
+}
+
+// ---------- VISUALIZADOR DE IMAGEM ----------
+function openViewer(opts) {
+  el("viewerImg").src = opts.url || "";
+  el("viewerImg").classList.toggle("hidden", !opts.url);
+  el("viewerTitle").textContent = opts.title || "";
+  el("viewerMeta").textContent = opts.meta || "";
+  el("viewerDesc").textContent = opts.desc || "";
+
+  var box = el("viewerActions");
+  box.innerHTML = "";
+
+  (opts.actions || []).forEach(function (a) {
+    var btn = makeEl("button", a.cls, a.label);
+    btn.onclick = function () {
+      closeViewer();
+      a.run();
+    };
+    box.appendChild(btn);
+  });
+
+  var close = makeEl("button", "btn-ghost", "Fechar");
+  close.onclick = closeViewer;
+  box.appendChild(close);
+
+  el("viewerModal").classList.remove("hidden");
+}
+
+function closeViewer() {
+  el("viewerModal").classList.add("hidden");
+}
+
+el("viewerModal").onclick = function (e) {
+  if (e.target === el("viewerModal")) closeViewer();
+};
+
+// ---------- BIBLIOTECA DE PROMPTS ----------
+var promptCategories = [
+  "Pizzarias",
+  "Sorveterias",
+  "Restaurantes",
+  "Barbearias",
+  "Salões de beleza",
+  "Lojas de roupas",
+  "Clínicas",
+  "Academias",
+  "Confeitarias",
+  "Outros segmentos"
+];
+
+var prompts = [];
+var promptImages = {};
+var promptsLoadError = false;
+var editingPromptId = null;
+var editingPromptPath = null;
+var promptFile = null;
+var promptRemove = false;
+
+// Saudação pelo relógio do aparelho
+function greetingText() {
+  var hour = new Date().getHours();
+  if (hour >= 5 && hour < 12) return "Bom dia";
+  if (hour >= 12 && hour < 18) return "Boa tarde";
+  return "Boa noite";
+}
+
+function fillSelect(select, items, firstLabel) {
+  var keep = select.value;
+  select.innerHTML = "";
+  if (firstLabel !== null) addOption(select, "", firstLabel);
+  items.forEach(function (name) { addOption(select, name, name); });
+  select.value = keep;
+}
+
+async function loadPrompts() {
+  el("promptGreeting").textContent = greetingText() + (currentUserName ? ", " + currentUserName : "");
+  el("promptsMsg").textContent = "Carregando...";
+
+  var result = await db.from("prompts").select("*").order("created_at", { ascending: false });
+
+  if (result.error) {
+    prompts = [];
+    promptsLoadError = true;
+    promptImages = {};
+  } else {
+    prompts = result.data;
+    promptsLoadError = false;
+    promptImages = await signedUrlMap("prompt-references", prompts.map(function (p) { return p.reference_image_path; }));
+  }
+
+  fillSelect(el("promptFilterCategory"), promptCategories, "Todas");
+  fillSelect(el("promptCategory"), promptCategories, null);
+  renderPrompts();
+}
+
+function copyText(text, btn) {
+  function done() {
+    var old = btn.textContent;
+    btn.textContent = "Copiado!";
+    setTimeout(function () { btn.textContent = old; }, 1500);
+  }
+
+  function fallback() {
+    var area = document.createElement("textarea");
+    area.value = text;
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    try { document.execCommand("copy"); } catch (e) {}
+    document.body.removeChild(area);
+    done();
+  }
+
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done, fallback);
+  } else {
+    fallback();
+  }
+}
+
+function renderPrompts() {
+  var term = el("promptSearch").value.trim().toLowerCase();
+  var cat = el("promptFilterCategory").value;
+  var list = el("promptsList");
+  list.innerHTML = "";
+
+  var shown = prompts.filter(function (p) {
+    if (cat && p.category !== cat) return false;
+    var text = [p.title, p.description, p.content].join(" ").toLowerCase();
+    return text.indexOf(term) !== -1;
+  });
+
+  if (promptsLoadError) {
+    el("promptsMsg").textContent = "Não foi possível carregar os prompts.";
+  } else if (shown.length === 0) {
+    el("promptsMsg").textContent = prompts.length === 0
+      ? "Nenhum prompt salvo ainda."
+      : "Nenhum prompt encontrado.";
+  } else {
+    el("promptsMsg").textContent = "";
+  }
+
+  shown.forEach(function (p, i) {
+    var card = makeEl("div", "client-card");
+    card.style.animationDelay = Math.min(i, 10) * 50 + "ms";
+
+    var top = makeEl("div", "prompt-top");
+    var main = makeEl("div", "prompt-main");
+    main.appendChild(makeEl("div", "client-name", p.title));
+    main.appendChild(makeEl("span", "badge badge-pendente", p.category));
+    if (p.description) main.appendChild(makeEl("p", "muted", p.description));
+    top.appendChild(main);
+
+    var url = promptImages[p.reference_image_path];
+    if (url) {
+      var img = document.createElement("img");
+      img.className = "thumb";
+      img.src = url;
+      img.alt = "Imagem de referência";
+      img.loading = "lazy";
+      img.onclick = function () {
+        openViewer({ url: url, title: p.title, meta: "Imagem de referência", desc: "", actions: [] });
+      };
+      top.appendChild(img);
+    }
+    card.appendChild(top);
+
+    var content = makeEl("div", "prompt-content clamp", p.content);
+    content.title = "Toque para ver tudo";
+    content.onclick = function () { content.classList.toggle("clamp"); };
+    card.appendChild(content);
+
+    card.appendChild(makeEl("p", "muted", "Criado em " + formatDate(p.created_at)));
+
+    var actions = makeEl("div", "client-actions");
+
+    var copyBtn = makeEl("button", "btn-orange", "Copiar prompt");
+    copyBtn.onclick = function () { copyText(p.content, copyBtn); };
+
+    var editBtn = makeEl("button", "btn-ghost", "Editar");
+    editBtn.onclick = function () { openPromptForm(p); };
+
+    var deleteBtn = makeEl("button", "btn-danger", "Excluir");
+    deleteBtn.onclick = function () { deletePrompt(p); };
+
+    actions.appendChild(copyBtn);
+    actions.appendChild(editBtn);
+    actions.appendChild(deleteBtn);
+    card.appendChild(actions);
+
+    list.appendChild(card);
+  });
+}
+
+el("promptSearch").addEventListener("input", renderPrompts);
+el("promptFilterCategory").addEventListener("change", renderPrompts);
+
+showFilePreview(el("promptImage"), el("promptPreview"), function (file) {
+  promptFile = file;
+  promptRemove = false;
+  el("promptRemoveImage").classList.remove("hidden");
+});
+
+el("promptRemoveImage").onclick = function () {
+  promptFile = null;
+  promptRemove = true;
+  el("promptImage").value = "";
+  el("promptPreview").classList.add("hidden");
+  el("promptRemoveImage").classList.add("hidden");
+};
+
+function openPromptForm(p) {
+  editingPromptId = p ? p.id : null;
+  editingPromptPath = p ? p.reference_image_path : null;
+  promptFile = null;
+  promptRemove = false;
+
+  el("promptModalTitle").textContent = p ? "Editar prompt" : "Novo prompt";
+  el("promptTitle").value = p ? p.title : "";
+  el("promptCategory").value = p ? p.category : promptCategories[0];
+  el("promptDescription").value = p ? p.description || "" : "";
+  el("promptContent").value = p ? p.content : "";
+  el("promptImage").value = "";
+  el("promptFormMsg").textContent = "";
+
+  var url = p ? promptImages[p.reference_image_path] : "";
+  if (url) {
+    el("promptPreview").src = url;
+    el("promptPreview").classList.remove("hidden");
+    el("promptRemoveImage").classList.remove("hidden");
+  } else {
+    el("promptPreview").classList.add("hidden");
+    el("promptRemoveImage").classList.add("hidden");
+  }
+
+  el("promptModal").classList.remove("hidden");
+  el("promptTitle").focus();
+}
+
+function closePromptForm() {
+  el("promptModal").classList.add("hidden");
+}
+
+el("newPromptBtn").onclick = function () {
+  fillSelect(el("promptCategory"), promptCategories, null);
+  openPromptForm(null);
+};
+el("promptCancel").onclick = closePromptForm;
+
+el("promptSave").onclick = async function () {
+  var title = el("promptTitle").value.trim();
+  var content = el("promptContent").value.trim();
+
+  if (!title) {
+    el("promptFormMsg").textContent = "Digite o título.";
+    return;
+  }
+  if (!content) {
+    el("promptFormMsg").textContent = "Digite o conteúdo do prompt.";
+    return;
+  }
+
+  var btn = el("promptSave");
+  btn.disabled = true;
+  btn.textContent = "Salvando...";
+
+  var newPath = null;
+  if (promptFile) {
+    try {
+      newPath = await uploadImage("prompt-references", promptFile, 1600);
+    } catch (e) {
+      el("promptFormMsg").textContent = e.message;
+      btn.disabled = false;
+      btn.textContent = "Salvar";
+      return;
+    }
+  }
+
+  var data = {
+    title: title,
+    category: el("promptCategory").value,
+    description: el("promptDescription").value.trim() || null,
+    content: content
+  };
+  if (newPath) data.reference_image_path = newPath;
+  else if (promptRemove) data.reference_image_path = null;
+
+  var result;
+  if (editingPromptId) {
+    result = await db.from("prompts").update(data).eq("id", editingPromptId);
+  } else {
+    result = await db.from("prompts").insert(data);
+  }
+
+  btn.disabled = false;
+  btn.textContent = "Salvar";
+
+  if (result.error) {
+    if (newPath) removeImage("prompt-references", newPath);
+    el("promptFormMsg").textContent = "Não foi possível salvar. Tente de novo.";
+    return;
+  }
+
+  if ((newPath || promptRemove) && editingPromptPath) {
+    removeImage("prompt-references", editingPromptPath);
+  }
+
+  closePromptForm();
+  loadPrompts();
+};
+
+async function deletePrompt(p) {
+  if (!confirm("Excluir o prompt " + p.title + "?")) return;
+
+  var result = await db.from("prompts").delete().eq("id", p.id);
+  if (result.error) {
+    alert("Não foi possível excluir este prompt.");
+    return;
+  }
+
+  removeImage("prompt-references", p.reference_image_path);
+  loadPrompts();
+}
+
+// ---------- PORTFÓLIO ----------
+var projectCategories = [
+  "Posts para Instagram",
+  "Stories",
+  "Identidade visual",
+  "Logotipos",
+  "Cardápios",
+  "Banners",
+  "Artes promocionais",
+  "Outros"
+];
+
+var projects = [];
+var projectImages = {};
+var projectsLoadError = false;
+var editingProjectId = null;
+var editingProjectPath = null;
+var projectFile = null;
+
+async function loadPortfolio() {
+  el("portfolioMsg").textContent = "Carregando...";
+
+  var result = await db.from("portfolio_projects").select("*").order("created_at", { ascending: false });
+
+  if (result.error) {
+    projects = [];
+    projectsLoadError = true;
+    projectImages = {};
+  } else {
+    projects = result.data;
+    projectsLoadError = false;
+    projectImages = await signedUrlMap("portfolio", projects.map(function (p) { return p.image_path; }));
+  }
+
+  fillSelect(el("projectFilterCategory"), projectCategories, "Todas");
+  fillSelect(el("projectCategory"), projectCategories, null);
+  renderPortfolio();
+}
+
+function renderPortfolio() {
+  var term = el("projectSearch").value.trim().toLowerCase();
+  var cat = el("projectFilterCategory").value;
+  var gallery = el("gallery");
+  gallery.innerHTML = "";
+
+  var shown = projects.filter(function (p) {
+    if (cat && p.category !== cat) return false;
+    var text = [p.name, p.client_name, p.description].join(" ").toLowerCase();
+    return text.indexOf(term) !== -1;
+  });
+
+  el("portfolioCount").textContent = projects.length + (projects.length === 1 ? " projeto" : " projetos");
+
+  if (projectsLoadError) {
+    el("portfolioMsg").textContent = "Não foi possível carregar o portfólio.";
+  } else if (shown.length === 0) {
+    el("portfolioMsg").textContent = projects.length === 0
+      ? "Nenhum projeto cadastrado ainda."
+      : "Nenhum projeto encontrado.";
+  } else {
+    el("portfolioMsg").textContent = "";
+  }
+
+  shown.forEach(function (p, i) {
+    var item = makeEl("button", "gallery-item");
+    item.style.animationDelay = Math.min(i, 10) * 50 + "ms";
+
+    var url = projectImages[p.image_path];
+    if (url) {
+      var img = document.createElement("img");
+      img.src = url;
+      img.alt = p.name;
+      img.loading = "lazy";
+      item.appendChild(img);
+    } else {
+      item.appendChild(makeEl("div", "gallery-empty"));
+    }
+
+    var info = makeEl("div", "gallery-info");
+    info.appendChild(makeEl("b", "", p.name));
+    info.appendChild(makeEl("small", "", p.category + (p.client_name ? " · " + p.client_name : "")));
+    item.appendChild(info);
+
+    item.onclick = function () {
+      openViewer({
+        url: url,
+        title: p.name,
+        meta: p.category + (p.client_name ? " · Cliente: " + p.client_name : "") + " · " + formatDate(p.created_at),
+        desc: p.description || "",
+        actions: [
+          { label: "Editar", cls: "btn-ghost", run: function () { openProjectForm(p); } },
+          { label: "Excluir", cls: "btn-danger", run: function () { deleteProject(p); } }
+        ]
+      });
+    };
+
+    gallery.appendChild(item);
+  });
+}
+
+el("projectSearch").addEventListener("input", renderPortfolio);
+el("projectFilterCategory").addEventListener("change", renderPortfolio);
+
+showFilePreview(el("projectImage"), el("projectPreview"), function (file) {
+  projectFile = file;
+});
+
+function openProjectForm(p) {
+  editingProjectId = p ? p.id : null;
+  editingProjectPath = p ? p.image_path : null;
+  projectFile = null;
+
+  el("projectModalTitle").textContent = p ? "Editar projeto" : "Novo projeto";
+  el("projectName").value = p ? p.name : "";
+  el("projectCategory").value = p ? p.category : projectCategories[0];
+  el("projectClient").value = p ? p.client_name || "" : "";
+  el("projectDescription").value = p ? p.description || "" : "";
+  el("projectImage").value = "";
+  el("projectFormMsg").textContent = "";
+
+  var url = p ? projectImages[p.image_path] : "";
+  if (url) {
+    el("projectPreview").src = url;
+    el("projectPreview").classList.remove("hidden");
+  } else {
+    el("projectPreview").classList.add("hidden");
+  }
+
+  el("projectModal").classList.remove("hidden");
+}
+
+function closeProjectForm() {
+  el("projectModal").classList.add("hidden");
+}
+
+el("newProjectBtn").onclick = function () {
+  fillSelect(el("projectCategory"), projectCategories, null);
+  openProjectForm(null);
+};
+el("projectCancel").onclick = closeProjectForm;
+
+el("projectSave").onclick = async function () {
+  var name = el("projectName").value.trim();
+
+  if (!name) {
+    el("projectFormMsg").textContent = "Digite o nome do projeto.";
+    return;
+  }
+  if (!editingProjectId && !projectFile) {
+    el("projectFormMsg").textContent = "Escolha a imagem do projeto.";
+    return;
+  }
+
+  var btn = el("projectSave");
+  btn.disabled = true;
+  btn.textContent = "Salvando...";
+
+  var newPath = null;
+  if (projectFile) {
+    try {
+      newPath = await uploadImage("portfolio", projectFile, 1600);
+    } catch (e) {
+      el("projectFormMsg").textContent = e.message;
+      btn.disabled = false;
+      btn.textContent = "Salvar";
+      return;
+    }
+  }
+
+  var data = {
+    name: name,
+    category: el("projectCategory").value,
+    client_name: el("projectClient").value.trim() || null,
+    description: el("projectDescription").value.trim() || null
+  };
+  if (newPath) data.image_path = newPath;
+
+  var result;
+  if (editingProjectId) {
+    result = await db.from("portfolio_projects").update(data).eq("id", editingProjectId);
+  } else {
+    result = await db.from("portfolio_projects").insert(data);
+  }
+
+  btn.disabled = false;
+  btn.textContent = "Salvar";
+
+  if (result.error) {
+    if (newPath) removeImage("portfolio", newPath);
+    el("projectFormMsg").textContent = "Não foi possível salvar. Tente de novo.";
+    return;
+  }
+
+  if (newPath && editingProjectPath) removeImage("portfolio", editingProjectPath);
+
+  closeProjectForm();
+  loadPortfolio();
+};
+
+async function deleteProject(p) {
+  if (!confirm("Excluir o projeto " + p.name + "?")) return;
+
+  var result = await db.from("portfolio_projects").delete().eq("id", p.id);
+  if (result.error) {
+    alert("Não foi possível excluir este projeto.");
+    return;
+  }
+
+  removeImage("portfolio", p.image_path);
+  loadPortfolio();
+}
+
+// ---------- CONFIGURAÇÕES ----------
+var logoFile = null;
+
+// Carrega as configurações e aplica no sistema (nome, logo, preferências)
+async function loadAppSettings() {
+  try {
+    var result = await db.from("settings").select("*").eq("id", 1).maybeSingle();
+    if (!result.error && result.data) {
+      settings = {
+        agency_name: result.data.agency_name || "",
+        admin_name: result.data.admin_name || "",
+        logo_path: result.data.logo_path || null,
+        show_summary: result.data.show_summary !== false,
+        animations: result.data.animations !== false
+      };
+    }
+  } catch (e) {}
+
+  logoUrl = "";
+  if (settings.logo_path) {
+    var map = await signedUrlMap("agency-assets", [settings.logo_path]);
+    logoUrl = map[settings.logo_path] || "";
+  }
+
+  applySettings();
+}
+
+function applySettings() {
+  el("agencyName").textContent = settings.agency_name;
+  document.title = (settings.agency_name || "Oliveira Design") + " | Dashboard";
+  if (logoUrl) el("sideLogo").src = logoUrl;
+  document.body.classList.toggle("no-motion", settings.animations === false);
+}
+
+async function loadSettingsPage() {
+  el("setAgencyName").value = settings.agency_name;
+  el("setAdminName").value = settings.admin_name;
+  el("setShowSummary").checked = settings.show_summary !== false;
+  el("setAnimations").checked = settings.animations !== false;
+  el("setLogo").value = "";
+  logoFile = null;
+  el("settingsMsg").textContent = "";
+  el("passMsg").textContent = "";
+
+  if (logoUrl) {
+    el("logoPreview").src = logoUrl;
+    el("logoPreview").classList.remove("hidden");
+  } else {
+    el("logoPreview").classList.add("hidden");
+  }
+
+  try {
+    var session = await db.auth.getSession();
+    el("setAdminEmail").value = session.data.session ? session.data.session.user.email : "";
+  } catch (e) {}
+}
+
+showFilePreview(el("setLogo"), el("logoPreview"), function (file) {
+  logoFile = file;
+});
+
+function setSettingsMsg(text, ok) {
+  el("settingsMsg").textContent = text;
+  el("settingsMsg").className = "form-msg" + (ok ? " ok" : "");
+}
+
+el("settingsSave").onclick = async function () {
+  var btn = el("settingsSave");
+  btn.disabled = true;
+  btn.textContent = "Salvando...";
+  setSettingsMsg("", false);
+
+  var newLogoPath = settings.logo_path;
+
+  if (logoFile) {
+    try {
+      newLogoPath = await uploadImage("agency-assets", logoFile, 800);
+    } catch (e) {
+      setSettingsMsg(e.message, false);
+      btn.disabled = false;
+      btn.textContent = "Salvar configurações";
+      return;
+    }
+  }
+
+  var data = {
+    id: 1,
+    agency_name: el("setAgencyName").value.trim() || null,
+    admin_name: el("setAdminName").value.trim() || null,
+    logo_path: newLogoPath,
+    show_summary: el("setShowSummary").checked,
+    animations: el("setAnimations").checked,
+    updated_at: new Date().toISOString()
+  };
+
+  var result = await db.from("settings").upsert(data, { onConflict: "id" });
+
+  btn.disabled = false;
+  btn.textContent = "Salvar configurações";
+
+  if (result.error) {
+    if (logoFile) removeImage("agency-assets", newLogoPath);
+    setSettingsMsg("Não foi possível salvar. Tente de novo.", false);
+    return;
+  }
+
+  if (logoFile && settings.logo_path) removeImage("agency-assets", settings.logo_path);
+
+  logoFile = null;
+  await loadAppSettings();
+  setSettingsMsg("Configurações salvas.", true);
+};
+
+// Alterar senha
+el("passSave").onclick = async function () {
+  var p1 = el("newPassword").value;
+  var p2 = el("newPassword2").value;
+
+  function msg(text, ok) {
+    el("passMsg").textContent = text;
+    el("passMsg").className = "form-msg" + (ok ? " ok" : "");
+  }
+
+  if (p1.length < 8) {
+    msg("A senha precisa ter pelo menos 8 caracteres.", false);
+    return;
+  }
+  if (p1 !== p2) {
+    msg("As senhas não são iguais.", false);
+    return;
+  }
+
+  var btn = el("passSave");
+  btn.disabled = true;
+  btn.textContent = "Alterando...";
+
+  var result = await db.auth.updateUser({ password: p1 });
+
+  btn.disabled = false;
+  btn.textContent = "Alterar senha";
+
+  if (result.error) {
+    msg("Não foi possível alterar a senha. Tente de novo.", false);
+    return;
+  }
+
+  el("newPassword").value = "";
+  el("newPassword2").value = "";
+  msg("Senha alterada com sucesso.", true);
+};
+
 // ---------- INÍCIO ----------
 async function start() {
   var ok = await checkAccess();
   if (!ok) return;
   if (!setupHeader()) return;
+  await loadAppSettings();
   loadRevenueChart();
 }
 
