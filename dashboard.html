@@ -25,6 +25,7 @@
       <button class="nav-item" data-page="prompts">Biblioteca de prompts</button>
       <button class="nav-item" data-page="portfolio">Portfólio</button>
       <button class="nav-item" data-page="team">Equipe</button>
+      <button class="nav-item" data-page="prospect">Prospecção</button>
       <button class="nav-item" data-page="settings">Configurações</button>
     </nav>
 
@@ -367,6 +368,32 @@
         </div>
       </div>
 
+      <!-- Prospecção -->
+      <div id="pageProspect" class="hidden">
+        <div class="page-head">
+          <div>
+            <h1 class="greeting">Prospecção</h1>
+            <p class="muted">Encontre empresas no Google Maps para virarem clientes.</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <p id="prospectMsg" class="form-msg"></p>
+          <label for="prospectType">Tipo de negócio</label>
+          <input id="prospectType" class="input" type="text" autocomplete="off" list="prospectTypeOptions" placeholder="Ex.: pizzaria, barbearia, clínica">
+          <datalist id="prospectTypeOptions"></datalist>
+          <label for="prospectCity">Cidade</label>
+          <input id="prospectCity" class="input" type="text" autocomplete="off" placeholder="Ex.: Fortaleza">
+          <label class="check"><input id="prospectOnlyPhone" type="checkbox"> Só com telefone</label>
+          <label class="check"><input id="prospectNoSite" type="checkbox"> Só sem site</label>
+          <button id="prospectSearch" class="btn-orange">Buscar</button>
+        </div>
+
+        <p id="prospectInfo" class="muted"></p>
+        <div id="prospectList" class="list"></div>
+        <button id="prospectMore" class="btn-ghost hidden">Ver mais resultados</button>
+      </div>
+
       <!-- Páginas em breve -->
       <div id="pageSoon" class="hidden">
         <h1 id="soonTitle" class="greeting"></h1>
@@ -580,5 +607,6 @@
 
   <script src="dashboard.js?v=8"></script>
   <script src="extras.js?v=2"></script>
+  <script src="prospect.js?v=1"></script>
 </body>
 </html>
