@@ -73,7 +73,9 @@ function closeMenu() {
 var pageBoxes = {
   dashboard: "pageDashboard",
   clients: "pageClients",
-  sales: "pageSales"
+  sales: "pageSales",
+  finance: "pageFinance",
+  goals: "pageGoals"
 };
 
 function goToPage(page) {
@@ -99,6 +101,8 @@ function goToPage(page) {
   if (page === "dashboard") loadRevenueChart();
   if (page === "clients") loadClients();
   if (page === "sales") loadSales();
+  if (page === "finance") loadFinance();
+  if (page === "goals") loadGoals();
 
   closeMenu();
 }
@@ -778,6 +782,589 @@ async function deleteSale(sale) {
   }
 
   loadSales();
+}
+
+// ---------- DATAS (ajuda) ----------
+function pad2(n) {
+  return String(n).padStart(2, "0");
+}
+
+function monthStartString() {
+  var d = new Date();
+  return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-01";
+}
+
+function monthEndString() {
+  var d = new Date();
+  var last = new Date(d.getFullYear(), d.getMonth() + 1, 0);
+  return last.getFullYear() + "-" + pad2(last.getMonth() + 1) + "-" + pad2(last.getDate());
+}
+
+function monthLabel(key) {
+  var p = key.split("-");
+  return new Date(Number(p[0]), Number(p[1]) - 1, 1).toLocaleDateString("pt-BR", {
+    month: "long",
+    year: "numeric"
+  });
+}
+
+// ---------- FINANCEIRO ----------
+// Vendas pagas contam como receita recebida direto da tabela de vendas
+// (não são copiadas), então nada é contado duas vezes.
+var finSales = [];
+var finTx = [];
+var finClients = [];
+var finLoadError = false;
+var finDatesSet = false;
+var txType = "despesa";
+var editingTxId = null;
+
+var defaultExpenseCategories = [
+  "Software e assinaturas",
+  "Impostos",
+  "Marketing e anúncios",
+  "Equipamentos",
+  "Internet e telefone",
+  "Aluguel",
+  "Freelancers",
+  "Outros"
+];
+
+async function loadFinance() {
+  el("finMsg").textContent = "Carregando...";
+
+  if (!finDatesSet) {
+    el("finFrom").value = monthStartString();
+    el("finTo").value = monthEndString();
+    finDatesSet = true;
+  }
+
+  var results = await Promise.all([
+    db.from("transactions").select("*"),
+    db.from("sales").select("id, client_id, service, amount, sale_date, payment_status"),
+    db.from("clients").select("id, name")
+  ]);
+
+  if (results[0].error || results[1].error || results[2].error) {
+    finTx = [];
+    finSales = [];
+    finClients = [];
+    finLoadError = true;
+  } else {
+    finTx = results[0].data;
+    finSales = results[1].data;
+    finClients = results[2].data;
+    finLoadError = false;
+  }
+
+  fillFinanceCategories();
+  renderFinance();
+}
+
+function financeEntries() {
+  var names = {};
+  finClients.forEach(function (c) { names[c.id] = c.name; });
+
+  var list = [];
+
+  finSales.forEach(function (s) {
+    list.push({
+      kind: "sale",
+      id: s.id,
+      type: "receita",
+      title: s.service,
+      sub: names[s.client_id] || "Cliente removido",
+      category: "Venda",
+      amount: Number(s.amount) || 0,
+      date: s.sale_date,
+      status: s.payment_status,
+      notes: null
+    });
+  });
+
+  finTx.forEach(function (t) {
+    list.push({
+      kind: "tx",
+      id: t.id,
+      type: t.type,
+      title: t.description,
+      sub: t.category || "",
+      category: t.category || "",
+      amount: Number(t.amount) || 0,
+      date: t.transaction_date,
+      status: t.payment_status,
+      notes: t.notes,
+      raw: t
+    });
+  });
+
+  return list;
+}
+
+function fillFinanceCategories() {
+  var select = el("finCategory");
+  var keep = select.value;
+  select.innerHTML = "";
+  addOption(select, "", "Todas");
+
+  var seen = [];
+  if (finSales.length) seen.push("Venda");
+  finTx.forEach(function (t) {
+    if (t.category && seen.indexOf(t.category) === -1) seen.push(t.category);
+  });
+  seen.sort();
+  seen.forEach(function (name) { addOption(select, name, name); });
+  select.value = keep;
+
+  var options = defaultExpenseCategories.slice();
+  finTx.forEach(function (t) {
+    if (t.category && options.indexOf(t.category) === -1) options.push(t.category);
+  });
+  el("txCategoryOptions").innerHTML = "";
+  options.forEach(function (name) {
+    var opt = document.createElement("option");
+    opt.value = name;
+    el("txCategoryOptions").appendChild(opt);
+  });
+}
+
+function renderFinance() {
+  var from = el("finFrom").value;
+  var to = el("finTo").value;
+  var fType = el("finType").value;
+  var fStatus = el("finStatus").value;
+  var fCategory = el("finCategory").value;
+  var term = el("finSearch").value.trim().toLowerCase();
+
+  var all = financeEntries();
+
+  // Período
+  var inPeriod = all.filter(function (e) {
+    return (!from || e.date >= from) && (!to || e.date <= to);
+  });
+
+  // Cartões de resumo
+  var income = 0, expense = 0, receivable = 0, payable = 0;
+  inPeriod.forEach(function (e) {
+    if (e.status === "cancelado") return;
+    if (e.type === "receita") {
+      if (e.status === "pago") income += e.amount;
+      else receivable += e.amount;
+    } else {
+      if (e.status === "pago") expense += e.amount;
+      else payable += e.amount;
+    }
+  });
+
+  var profit = income - expense;
+  var balance = profit + receivable - payable;
+
+  el("statIncome").textContent = formatMoney(income);
+  el("statExpense").textContent = formatMoney(expense);
+  el("statProfit").textContent = formatMoney(profit);
+  el("statBalance").textContent = formatMoney(balance);
+  el("statReceivable").textContent = formatMoney(receivable);
+  el("statPayable").textContent = formatMoney(payable);
+  el("statProfit").classList.toggle("neg", profit < 0);
+  el("statBalance").classList.toggle("neg", balance < 0);
+
+  el("finPeriod").textContent =
+    "Período: " + (from ? formatSaleDate(from) : "início") + " até " + (to ? formatSaleDate(to) : "hoje");
+
+  renderFinanceReport(all);
+
+  // Lista
+  var shown = inPeriod.filter(function (e) {
+    if (fType && e.type !== fType) return false;
+    if (fStatus && e.status !== fStatus) return false;
+    if (fCategory && e.category !== fCategory) return false;
+    var text = [e.title, e.sub, e.category, e.notes].join(" ").toLowerCase();
+    return text.indexOf(term) !== -1;
+  });
+
+  shown.sort(function (a, b) {
+    if (a.date === b.date) return 0;
+    return a.date < b.date ? 1 : -1;
+  });
+
+  var list = el("finList");
+  list.innerHTML = "";
+
+  if (finLoadError) {
+    el("finMsg").textContent = "Não foi possível carregar o financeiro.";
+  } else if (shown.length === 0) {
+    el("finMsg").textContent = all.length === 0
+      ? "Nenhum lançamento ainda."
+      : "Nenhum lançamento neste filtro.";
+  } else {
+    el("finMsg").textContent = "";
+  }
+
+  shown.forEach(function (e, i) {
+    var card = makeEl("div", "client-card");
+    card.style.animationDelay = Math.min(i, 10) * 50 + "ms";
+
+    var top = makeEl("div", "sale-top");
+    var left = makeEl("div");
+    left.appendChild(makeEl("div", "client-name", e.title));
+    if (e.sub) left.appendChild(makeEl("div", "client-company", e.sub));
+    top.appendChild(left);
+    top.appendChild(makeEl(
+      "div",
+      "sale-amount " + (e.type === "receita" ? "in" : "out"),
+      (e.type === "receita" ? "+ " : "- ") + formatMoney(e.amount)
+    ));
+    card.appendChild(top);
+
+    var info = makeEl("div", "client-info");
+    info.appendChild(makeEl("span", "", (e.type === "receita" ? "Receita" : "Despesa") + " · " + formatSaleDate(e.date)));
+    if (e.kind === "sale") info.appendChild(makeEl("span", "", "Origem: Vendas (edite na página de Vendas)"));
+    if (e.notes) info.appendChild(makeEl("span", "", "Obs.: " + e.notes));
+    card.appendChild(info);
+
+    card.appendChild(makeEl("span", "badge badge-" + e.status, statusNames[e.status] || e.status));
+
+    if (e.kind === "tx") {
+      var actions = makeEl("div", "client-actions");
+
+      if (e.status === "pendente") {
+        var paidBtn = makeEl("button", "btn-ghost", e.type === "receita" ? "Marcar como recebido" : "Marcar como pago");
+        paidBtn.onclick = function () { markTransactionPaid(e.raw); };
+        actions.appendChild(paidBtn);
+      }
+
+      var editBtn = makeEl("button", "btn-ghost", "Editar");
+      editBtn.onclick = function () { openTxForm(e.raw.type, e.raw); };
+
+      var deleteBtn = makeEl("button", "btn-danger", "Excluir");
+      deleteBtn.onclick = function () { deleteTransaction(e.raw); };
+
+      actions.appendChild(editBtn);
+      actions.appendChild(deleteBtn);
+      card.appendChild(actions);
+    }
+
+    list.appendChild(card);
+  });
+}
+
+// Relatório mensal: últimos 12 meses (só valores já pagos)
+function renderFinanceReport(all) {
+  var box = el("finReport");
+  box.innerHTML = "";
+
+  var now = new Date();
+  var rows = 0;
+
+  for (var i = 0; i < 12; i++) {
+    var d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    var key = d.getFullYear() + "-" + pad2(d.getMonth() + 1);
+    var income = 0;
+    var expense = 0;
+
+    all.forEach(function (e) {
+      if (e.status !== "pago" || String(e.date).slice(0, 7) !== key) return;
+      if (e.type === "receita") income += e.amount;
+      else expense += e.amount;
+    });
+
+    if (income === 0 && expense === 0 && i !== 0) continue;
+
+    var profit = income - expense;
+    var row = makeEl("div", "history-row");
+    var left = makeEl("div");
+    left.appendChild(makeEl("span", "", monthLabel(key)));
+    left.appendChild(makeEl("small", "", "Receitas " + formatMoney(income) + " · Despesas " + formatMoney(expense)));
+    row.appendChild(left);
+    row.appendChild(makeEl("b", profit < 0 ? "neg" : "pos", formatMoney(profit)));
+    box.appendChild(row);
+    rows++;
+  }
+
+  if (rows === 0) box.appendChild(makeEl("p", "muted", "Sem movimentações ainda."));
+}
+
+["finFrom", "finTo", "finType", "finStatus", "finCategory", "finSearch"].forEach(function (id) {
+  el(id).addEventListener("input", renderFinance);
+  el(id).addEventListener("change", renderFinance);
+});
+
+// Janela de receita / despesa
+function openTxForm(type, tx) {
+  txType = type;
+  editingTxId = tx ? tx.id : null;
+
+  el("txModalTitle").textContent =
+    (tx ? "Editar " : "Nova ") + (type === "receita" ? "receita" : "despesa");
+  el("txDescription").value = tx ? tx.description || "" : "";
+  el("txCategory").value = tx ? tx.category || "" : "";
+  el("txAmount").value = tx ? String(tx.amount).replace(".", ",") : "";
+  el("txDate").value = tx ? tx.transaction_date : todayString();
+  el("txStatus").value = tx ? tx.payment_status : "pago";
+  el("txNotes").value = tx ? tx.notes || "" : "";
+  el("txFormMsg").textContent = "";
+  el("txModal").classList.remove("hidden");
+  el("txDescription").focus();
+}
+
+function closeTxForm() {
+  el("txModal").classList.add("hidden");
+}
+
+el("newIncomeBtn").onclick = function () { openTxForm("receita", null); };
+el("newExpenseBtn").onclick = function () { openTxForm("despesa", null); };
+el("txCancel").onclick = closeTxForm;
+
+el("txSave").onclick = async function () {
+  var description = el("txDescription").value.trim();
+  var amount = parseMoney(el("txAmount").value);
+  var date = el("txDate").value;
+
+  if (!description) {
+    el("txFormMsg").textContent = "Digite a descrição.";
+    return;
+  }
+  if (amount === null || amount < 0) {
+    el("txFormMsg").textContent = "Digite um valor válido.";
+    return;
+  }
+  if (!date) {
+    el("txFormMsg").textContent = "Escolha a data.";
+    return;
+  }
+
+  var data = {
+    type: txType,
+    description: description,
+    category: el("txCategory").value.trim() || null,
+    amount: amount,
+    transaction_date: date,
+    payment_status: el("txStatus").value,
+    notes: el("txNotes").value.trim() || null
+  };
+
+  var btn = el("txSave");
+  btn.disabled = true;
+  btn.textContent = "Salvando...";
+
+  var result;
+  if (editingTxId) {
+    result = await db.from("transactions").update(data).eq("id", editingTxId);
+  } else {
+    result = await db.from("transactions").insert(data);
+  }
+
+  btn.disabled = false;
+  btn.textContent = "Salvar";
+
+  if (result.error) {
+    el("txFormMsg").textContent = "Não foi possível salvar. Tente de novo.";
+    return;
+  }
+
+  closeTxForm();
+  loadFinance();
+};
+
+async function markTransactionPaid(tx) {
+  var result = await db.from("transactions").update({ payment_status: "pago" }).eq("id", tx.id);
+  if (result.error) {
+    alert("Não foi possível atualizar o pagamento.");
+    return;
+  }
+  loadFinance();
+}
+
+async function deleteTransaction(tx) {
+  if (!confirm("Excluir o lançamento " + tx.description + "?")) return;
+
+  var result = await db.from("transactions").delete().eq("id", tx.id);
+  if (result.error) {
+    alert("Não foi possível excluir este lançamento.");
+    return;
+  }
+  loadFinance();
+}
+
+// ---------- METAS MENSAIS ----------
+var goals = [];
+var goalSales = [];
+var goalsLoadError = false;
+
+async function loadGoals() {
+  el("goalsMsg").textContent = "Carregando...";
+
+  var results = await Promise.all([
+    db.from("goals").select("*").order("month", { ascending: false }),
+    db.from("sales").select("amount, sale_date, payment_status")
+  ]);
+
+  if (results[0].error || results[1].error) {
+    goals = [];
+    goalSales = [];
+    goalsLoadError = true;
+  } else {
+    goals = results[0].data;
+    goalSales = results[1].data;
+    goalsLoadError = false;
+  }
+
+  if (!el("goalMonth").value) {
+    el("goalMonth").value = todayString().slice(0, 7);
+  }
+
+  renderGoals();
+}
+
+function achievedFor(key) {
+  var total = 0;
+  goalSales.forEach(function (s) {
+    if (s.payment_status === "cancelado") return;
+    if (String(s.sale_date).slice(0, 7) === key) total += Number(s.amount) || 0;
+  });
+  return total;
+}
+
+function renderGoals() {
+  var currentKey = todayString().slice(0, 7);
+  var current = null;
+
+  goals.forEach(function (g) {
+    if (String(g.month).slice(0, 7) === currentKey) current = g;
+  });
+
+  el("goalCurrentTitle").textContent = "Meta de " + monthLabel(currentKey);
+
+  if (goalsLoadError) {
+    el("goalCurrentMsg").textContent = "Não foi possível carregar as metas.";
+    el("goalCurrentBox").classList.add("hidden");
+  } else if (!current) {
+    el("goalCurrentMsg").textContent =
+      "Você ainda não definiu a meta deste mês. Já alcançado em vendas: " + formatMoney(achievedFor(currentKey)) + ".";
+    el("goalCurrentBox").classList.add("hidden");
+  } else {
+    var target = Number(current.target_amount);
+    var achieved = achievedFor(currentKey);
+    var percent = target > 0 ? Math.round((achieved / target) * 100) : 0;
+
+    el("goalCurrentMsg").textContent = achieved >= target ? "Meta batida. Parabéns!" : "";
+    el("goalTarget").textContent = formatMoney(target);
+    el("goalAchieved").textContent = formatMoney(achieved);
+    el("goalMissing").textContent = formatMoney(Math.max(0, target - achieved));
+    el("goalPercent").textContent = percent + "%";
+    el("goalCurrentBox").classList.remove("hidden");
+
+    var bar = el("goalBar");
+    bar.style.width = "0";
+    bar.classList.toggle("done", achieved >= target);
+    setTimeout(function () { bar.style.width = Math.min(100, percent) + "%"; }, 80);
+  }
+
+  // Histórico
+  var list = el("goalsList");
+  list.innerHTML = "";
+
+  if (goalsLoadError) {
+    el("goalsMsg").textContent = "";
+  } else if (goals.length === 0) {
+    el("goalsMsg").textContent = "Nenhuma meta definida ainda.";
+  } else {
+    el("goalsMsg").textContent = "";
+  }
+
+  goals.forEach(function (g, i) {
+    var key = String(g.month).slice(0, 7);
+    var target = Number(g.target_amount);
+    var achieved = achievedFor(key);
+    var percent = target > 0 ? Math.round((achieved / target) * 100) : 0;
+
+    var card = makeEl("div", "client-card");
+    card.style.animationDelay = Math.min(i, 10) * 50 + "ms";
+
+    var top = makeEl("div", "sale-top");
+    var left = makeEl("div");
+    left.appendChild(makeEl("div", "client-name", monthLabel(key)));
+    left.appendChild(makeEl("div", "client-company", "Meta " + formatMoney(target)));
+    top.appendChild(left);
+    top.appendChild(makeEl("div", "sale-amount " + (achieved >= target ? "in" : ""), percent + "%"));
+    card.appendChild(top);
+
+    var info = makeEl("div", "client-info");
+    info.appendChild(makeEl("span", "", "Alcançado: " + formatMoney(achieved)));
+    if (achieved < target) info.appendChild(makeEl("span", "", "Faltou: " + formatMoney(target - achieved)));
+    card.appendChild(info);
+
+    var progress = makeEl("div", "progress");
+    var fill = makeEl("div", "progress-fill" + (achieved >= target ? " done" : ""));
+    progress.appendChild(fill);
+    card.appendChild(progress);
+    setTimeout(function () { fill.style.width = Math.min(100, percent) + "%"; }, 80);
+
+    var actions = makeEl("div", "client-actions");
+
+    var editBtn = makeEl("button", "btn-ghost", "Editar");
+    editBtn.onclick = function () {
+      el("goalMonth").value = key;
+      el("goalAmount").value = String(target).replace(".", ",");
+      el("goalFormMsg").textContent = "";
+      el("goalAmount").focus();
+    };
+
+    var deleteBtn = makeEl("button", "btn-danger", "Excluir");
+    deleteBtn.onclick = function () { deleteGoal(g, key); };
+
+    actions.appendChild(editBtn);
+    actions.appendChild(deleteBtn);
+    card.appendChild(actions);
+
+    list.appendChild(card);
+  });
+}
+
+el("goalSave").onclick = async function () {
+  var month = el("goalMonth").value;
+  var amount = parseMoney(el("goalAmount").value);
+
+  if (!month) {
+    el("goalFormMsg").textContent = "Escolha o mês.";
+    return;
+  }
+  if (amount === null || amount <= 0) {
+    el("goalFormMsg").textContent = "Digite um valor de meta maior que zero.";
+    return;
+  }
+
+  var btn = el("goalSave");
+  btn.disabled = true;
+  btn.textContent = "Salvando...";
+
+  var result = await db.from("goals").upsert(
+    { month: month + "-01", target_amount: amount },
+    { onConflict: "month" }
+  );
+
+  btn.disabled = false;
+  btn.textContent = "Salvar meta";
+
+  if (result.error) {
+    el("goalFormMsg").textContent = "Não foi possível salvar a meta. Tente de novo.";
+    return;
+  }
+
+  el("goalFormMsg").textContent = "";
+  el("goalAmount").value = "";
+  loadGoals();
+};
+
+async function deleteGoal(goal, key) {
+  if (!confirm("Excluir a meta de " + monthLabel(key) + "?")) return;
+
+  var result = await db.from("goals").delete().eq("id", goal.id);
+  if (result.error) {
+    alert("Não foi possível excluir esta meta.");
+    return;
+  }
+  loadGoals();
 }
 
 // ---------- INÍCIO ----------
