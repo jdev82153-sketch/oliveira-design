@@ -1,0 +1,66 @@
+/* ===== EQUIPE: online, chat e reuniões ===== */
+
+.online-badge {
+  font-size: 13px;
+  font-weight: 600;
+  color: #4ade80;
+  white-space: nowrap;
+  margin: 0 10px 0 auto;
+}
+
+.chat-box {
+  height: 360px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: #0a0a0a;
+  border: 1px solid #2a2a2a;
+  border-radius: 10px;
+}
+
+.chat-msg {
+  max-width: 82%;
+  align-self: flex-start;
+  background: #1c1c1c;
+  padding: 8px 12px;
+  border-radius: 12px;
+}
+
+.chat-msg.mine {
+  align-self: flex-end;
+  background: #f97316;
+  color: #000;
+}
+
+.chat-author {
+  font-size: 12px;
+  font-weight: 700;
+  opacity: 0.75;
+  margin-bottom: 2px;
+}
+
+.chat-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 15px;
+}
+
+.chat-time {
+  font-size: 11px;
+  opacity: 0.6;
+  text-align: right;
+  margin-top: 2px;
+}
+
+.chat-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.chat-form .input {
+  flex: 1;
+  margin: 0;
+}
