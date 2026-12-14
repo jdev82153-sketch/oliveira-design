@@ -127,13 +127,34 @@ el("logoutBtn").onclick = async function () {
   window.location.href = "index.html";
 };
 
+// ---------- NOTIFICAÇÃO LATERAL ----------
+var toastShown = false;
+var toastTimer = null;
+
+function showToast(title, line1, line2) {
+  el("toastTitle").textContent = title;
+  el("toastLine1").textContent = line1;
+  el("toastLine2").textContent = line2;
+  el("toast").classList.add("show");
+
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(hideToast, 9000);
+}
+
+function hideToast() {
+  el("toast").classList.remove("show");
+}
+
+el("toastClose").onclick = hideToast;
+
 // ---------- GRÁFICO DE FATURAMENTO ----------
-// Lê a tabela "sales" (colunas: sale_date e amount).
+// Barras laranja: já recebido (pago). Barras cinza: a receber (pendente).
 // Vendas canceladas não entram na soma.
 async function loadRevenueChart() {
   var labels = [];
   var keys = [];
-  var totals = [];
+  var paid = [];
+  var pending = [];
   var now = new Date();
 
   for (var i = 5; i >= 0; i--) {
@@ -144,51 +165,83 @@ async function loadRevenueChart() {
       d.toLocaleDateString("pt-BR", { month: "short" }).replace(".", "") +
         "/" + String(d.getFullYear()).slice(2)
     );
-    totals.push(0);
+    paid.push(0);
+    pending.push(0);
   }
 
   var note = "";
+  var count = 0;
+  var totalPaid = 0;
+  var totalPending = 0;
+
   var result = await db.from("sales").select("sale_date, amount, payment_status").gte("sale_date", keys[0] + "-01");
 
   if (result.error) {
     note = "Não foi possível carregar as vendas.";
   } else {
-    var any = false;
     for (var r = 0; r < result.data.length; r++) {
-      if (result.data[r].payment_status === "cancelado") continue;
-      var idx = keys.indexOf(String(result.data[r].sale_date).slice(0, 7));
-      if (idx >= 0) {
-        totals[idx] += Number(result.data[r].amount) || 0;
-        any = true;
+      var sale = result.data[r];
+      if (sale.payment_status === "cancelado") continue;
+
+      var idx = keys.indexOf(String(sale.sale_date).slice(0, 7));
+      if (idx < 0) continue;
+
+      var amount = Number(sale.amount) || 0;
+      count++;
+
+      if (sale.payment_status === "pago") {
+        paid[idx] += amount;
+        totalPaid += amount;
+      } else {
+        pending[idx] += amount;
+        totalPending += amount;
       }
     }
-    if (!any) note = "Nenhuma venda registrada nos últimos 6 meses.";
+    if (count === 0) note = "Nenhuma venda registrada nos últimos 6 meses.";
   }
 
   el("chartNote").textContent = note;
 
   if (revenueChart) revenueChart.destroy();
 
+  var stagger = function (ctx) {
+    return ctx.type === "data" && ctx.mode === "default" ? ctx.dataIndex * 140 : 0;
+  };
+
   revenueChart = new Chart(el("revenueChart"), {
     type: "bar",
     data: {
       labels: labels,
-      datasets: [{
-        label: "Faturamento",
-        data: totals,
-        backgroundColor: "#f97316",
-        borderRadius: 4
-      }]
+      datasets: [
+        {
+          label: "Recebido",
+          data: paid,
+          backgroundColor: "#f97316",
+          borderRadius: 4,
+          animation: { duration: 1800, easing: "easeOutBounce", delay: stagger }
+        },
+        {
+          label: "A receber",
+          data: pending,
+          backgroundColor: "rgba(138, 138, 138, 0.45)",
+          borderRadius: 4,
+          animation: { duration: 900, easing: "easeOutQuart", delay: stagger }
+        }
+      ]
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      animation: { duration: 1800, easing: "easeOutBounce", delay: stagger },
       plugins: {
-        legend: { display: false },
+        legend: {
+          display: true,
+          labels: { color: "#8a8a8a", boxWidth: 12 }
+        },
         tooltip: {
           callbacks: {
             label: function (c) {
-              return c.parsed.y.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+              return c.dataset.label + ": " + c.parsed.y.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
             }
           }
         }
@@ -211,6 +264,18 @@ async function loadRevenueChart() {
       }
     }
   });
+
+  // Notificação com o resumo (aparece uma vez por visita)
+  if (!result.error && count > 0 && !toastShown) {
+    toastShown = true;
+    setTimeout(function () {
+      showToast(
+        "Resumo dos últimos 6 meses",
+        "Você registrou " + count + (count === 1 ? " venda" : " vendas") + ", somando " + formatMoney(totalPaid + totalPending) + ".",
+        "Recebido: " + formatMoney(totalPaid) + " · A receber: " + formatMoney(totalPending)
+      );
+    }, 1000);
+  }
 }
 
 // ---------- CLIENTES ----------
@@ -273,8 +338,9 @@ function renderClients() {
     el("clientsMsg").textContent = "";
   }
 
-  shown.forEach(function (c) {
+  shown.forEach(function (c, i) {
     var card = makeEl("div", "client-card");
+    card.style.animationDelay = Math.min(i, 10) * 50 + "ms";
     card.appendChild(makeEl("div", "client-name", c.name));
     if (c.company) card.appendChild(makeEl("div", "client-company", c.company));
 
@@ -566,8 +632,9 @@ function renderSales() {
     el("salesMsg").textContent = "";
   }
 
-  shown.forEach(function (s) {
+  shown.forEach(function (s, i) {
     var card = makeEl("div", "client-card");
+    card.style.animationDelay = Math.min(i, 10) * 50 + "ms";
 
     var top = makeEl("div", "sale-top");
     var left = makeEl("div");
