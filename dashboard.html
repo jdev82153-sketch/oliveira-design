@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Dashboard | Oliveira Design</title>
-  <link rel="stylesheet" href="dashboard.css?v=7">
+  <link rel="stylesheet" href="dashboard.css?v=8">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.js"></script>
 </head>
@@ -49,6 +49,12 @@
           <div class="chart-wrap">
             <canvas id="revenueChart"></canvas>
           </div>
+        </div>
+
+        <div class="card">
+          <h2>Ranking de vendedores</h2>
+          <p id="rankNote" class="muted"></p>
+          <div id="rankList"></div>
         </div>
       </div>
 
@@ -296,7 +302,7 @@
           <label for="setAdminName">Nome</label>
           <input id="setAdminName" class="input" type="text" autocomplete="off">
 
-          <label for="setAdminEmail">E-mail de acesso</label>
+          <label for="setAdminEmail">Usuário de acesso</label>
           <input id="setAdminEmail" class="input" type="text" disabled>
         </div>
 
@@ -533,6 +539,6 @@
     </div>
   </div>
 
-  <script src="dashboard.js?v=7"></script>
+  <script src="dashboard.js?v=8"></script>
 </body>
 </html>
