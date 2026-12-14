@@ -76,6 +76,83 @@ function openTeamPage() {
   loadMeetings();
 }
 
+// ---------- AVISO NO CANTO (some em 3 segundos) ----------
+var toastTimer = null;
+function notify(title, line1, line2) {
+  showToast(title, line1, line2);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () {
+    try { el("toastClose").click(); } catch (e) {}
+  }, 3000);
+}
+
+// ---------- POP-UP DE REUNIÃO (aparece após 4s sem mexer no site) ----------
+var IDLE_MS = 4000;
+var lastActivity = Date.now();
+var pendingMeetings = [];
+var meetingPopupOpen = false;
+
+["mousemove", "mousedown", "keydown", "touchstart", "scroll", "wheel", "click"].forEach(function (ev) {
+  document.addEventListener(ev, function () { lastActivity = Date.now(); }, true);
+});
+
+(function addMeetingPopupStyle() {
+  var st = document.createElement("style");
+  st.textContent =
+    ".meet-pop{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;z-index:99999;padding:16px}" +
+    ".meet-pop-box{background:#1b1b1f;color:#fff;border:1px solid #3a3a42;border-radius:16px;padding:24px;max-width:420px;width:100%;box-shadow:0 10px 40px rgba(0,0,0,.5)}" +
+    ".meet-pop-tag{font-size:13px;opacity:.7;margin-bottom:6px}" +
+    ".meet-pop-title{font-size:22px;font-weight:700;margin-bottom:8px}" +
+    ".meet-pop-line{font-size:15px;opacity:.9;margin-bottom:6px}" +
+    ".meet-pop-actions{display:flex;gap:10px;margin-top:18px}" +
+    ".meet-pop-actions button{flex:1}";
+  document.head.appendChild(st);
+})();
+
+function queueMeetingPopup(m) {
+  pendingMeetings.push(m);
+}
+
+setInterval(function () {
+  if (meetingPopupOpen || pendingMeetings.length === 0) return;
+  if (Date.now() - lastActivity < IDLE_MS) return;
+  showMeetingPopup(pendingMeetings.shift());
+}, 500);
+
+function showMeetingPopup(m) {
+  meetingPopupOpen = true;
+
+  var overlay = makeEl("div", "meet-pop");
+  var box = makeEl("div", "meet-pop-box");
+
+  box.appendChild(makeEl("div", "meet-pop-tag", (m.created_by || "Jao") + " marcou uma reunião"));
+  box.appendChild(makeEl("div", "meet-pop-title", m.title));
+  box.appendChild(makeEl("div", "meet-pop-line", formatMeetingDate(m.meeting_at)));
+  if (m.notes) box.appendChild(makeEl("div", "meet-pop-line", "Aviso: " + m.notes));
+
+  var actions = makeEl("div", "meet-pop-actions");
+  var yes = makeEl("button", "btn-orange", "Entrar");
+  var no = makeEl("button", "btn-ghost", "Não entrar");
+  actions.appendChild(yes);
+  actions.appendChild(no);
+  box.appendChild(actions);
+
+  overlay.appendChild(box);
+  document.body.appendChild(overlay);
+
+  function close() {
+    overlay.remove();
+    meetingPopupOpen = false;
+    lastActivity = Date.now();
+  }
+
+  yes.onclick = function () {
+    close();
+    notify("Você entrou na reunião", m.title, formatMeetingDate(m.meeting_at));
+  };
+  no.onclick = close;
+}
+
 // ---------- CHAT ----------
 function formatTime(iso) {
   return new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
@@ -130,7 +207,7 @@ function onNewChat(payload) {
 
   // Aviso no canto se a pessoa não estiver na página Equipe
   if (m.author !== currentUserName && currentPageName !== "team") {
-    showToast("Mensagem de " + m.author, String(m.content).slice(0, 90), "Abra a página Equipe para responder.");
+    notify("Mensagem da equipe", m.author + ": " + String(m.content).slice(0, 90), "Abra a página Equipe para responder.");
   }
 }
 
@@ -221,11 +298,12 @@ function onMeetingChange(payload) {
   if (payload.eventType === "INSERT") {
     var m = payload.new;
     if (m.created_by !== currentUserName) {
-      showToast(
+      notify(
         (m.created_by || "Jao") + " marcou uma reunião",
         m.title,
         formatMeetingDate(m.meeting_at)
       );
+      queueMeetingPopup(m);
     }
   }
   loadMeetings();
