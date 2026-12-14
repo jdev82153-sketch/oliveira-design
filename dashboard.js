@@ -171,6 +171,8 @@ el("toastClose").onclick = hideToast;
 // Barras laranja: já recebido (pago). Barras cinza: a receber (pendente).
 // Vendas canceladas não entram na soma.
 async function loadRevenueChart() {
+  loadRanking();
+
   var labels = [];
   var keys = [];
   var paid = [];
@@ -298,6 +300,69 @@ async function loadRevenueChart() {
       );
     }, 1000);
   }
+}
+
+// ---------- RANKING DE VENDEDORES ----------
+// Conta as vendas do mês atual (sem as canceladas). Reinicia todo mês.
+async function loadRanking() {
+  var key = todayString().slice(0, 7);
+  var people = [
+    { id: "jao", name: "Jao", total: 0, count: 0 },
+    { id: "gustavo", name: "Gustavo", total: 0, count: 0 },
+    { id: "rian", name: "Rian", total: 0, count: 0 }
+  ];
+
+  el("rankNote").textContent =
+    "Ranking de " + monthLabel(key) + ". Reinicia todo mês. Vendas canceladas não contam.";
+
+  var result = await db
+    .from("sales")
+    .select("seller, amount, sale_date, payment_status")
+    .gte("sale_date", key + "-01");
+
+  var box = el("rankList");
+  box.innerHTML = "";
+
+  if (result.error) {
+    el("rankNote").textContent = "Não foi possível carregar o ranking.";
+    return;
+  }
+
+  result.data.forEach(function (s) {
+    if (s.payment_status === "cancelado") return;
+    if (String(s.sale_date).slice(0, 7) !== key) return;
+    var who = String(s.seller || "").toLowerCase();
+    people.forEach(function (p) {
+      if (p.id === who) {
+        p.total += Number(s.amount) || 0;
+        p.count++;
+      }
+    });
+  });
+
+  people.sort(function (a, b) {
+    return b.total - a.total || b.count - a.count;
+  });
+
+  var top = people[0].total;
+  var medals = ["🥇", "🥈", "🥉"];
+
+  people.forEach(function (p, i) {
+    var row = makeEl("div", "rank-row");
+    var head = makeEl("div", "rank-top");
+    head.appendChild(makeEl("span", "", medals[i] + " " + p.name));
+    head.appendChild(makeEl("b", "", formatMoney(p.total) + " · " + p.count + (p.count === 1 ? " venda" : " vendas")));
+    row.appendChild(head);
+
+    var bar = makeEl("div", "rank-bar");
+    var fill = makeEl("div", "rank-fill");
+    bar.appendChild(fill);
+    row.appendChild(bar);
+    box.appendChild(row);
+
+    var pct = top > 0 ? Math.round((p.total / top) * 100) : 0;
+    setTimeout(function () { fill.style.width = pct + "%"; }, 80);
+  });
 }
 
 // ---------- CLIENTES ----------
@@ -669,6 +734,7 @@ function renderSales() {
     var info = makeEl("div", "client-info");
     info.appendChild(makeEl("span", "", "Data: " + formatSaleDate(s.sale_date)));
     if (s.payment_method) info.appendChild(makeEl("span", "", "Pagamento: " + s.payment_method));
+    if (s.seller) info.appendChild(makeEl("span", "", "Vendedor: " + s.seller));
     if (s.notes) info.appendChild(makeEl("span", "", "Obs.: " + s.notes));
     card.appendChild(info);
 
@@ -764,6 +830,9 @@ el("saleSave").onclick = async function () {
     payment_status: el("saleStatus").value,
     notes: el("saleNotes").value.trim() || null
   };
+
+  // Guarda quem fez a venda (só nas vendas novas)
+  if (!editingSaleId) data.seller = currentUserName;
 
   var btn = el("saleSave");
   btn.disabled = true;
@@ -2066,7 +2135,9 @@ async function loadSettingsPage() {
 
   try {
     var session = await db.auth.getSession();
-    el("setAdminEmail").value = session.data.session ? session.data.session.user.email : "";
+    el("setAdminEmail").value = session.data.session
+      ? session.data.session.user.email.split("@")[0]
+      : "";
   } catch (e) {}
 }
 
