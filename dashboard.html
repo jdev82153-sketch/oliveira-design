@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Dashboard | Oliveira Design</title>
-  <link rel="stylesheet" href="dashboard.css?v=3">
+  <link rel="stylesheet" href="dashboard.css?v=4">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.js"></script>
 </head>
@@ -66,6 +66,51 @@
         <div id="clientsList" class="list"></div>
       </div>
 
+      <!-- Vendas -->
+      <div id="pageSales" class="hidden">
+        <div class="page-head">
+          <div>
+            <h1 class="greeting">Vendas</h1>
+            <p id="salesSummary" class="muted"></p>
+          </div>
+          <button id="newSaleBtn" class="btn-orange">Nova venda</button>
+        </div>
+
+        <input id="saleSearch" class="input search" type="search" placeholder="Pesquisar por serviço, cliente ou observação...">
+
+        <div class="filters">
+          <div>
+            <label for="filterClient">Cliente</label>
+            <select id="filterClient" class="input"></select>
+          </div>
+          <div>
+            <label for="filterService">Serviço</label>
+            <select id="filterService" class="input"></select>
+          </div>
+          <div>
+            <label for="filterStatus">Status</label>
+            <select id="filterStatus" class="input">
+              <option value="">Todos</option>
+              <option value="pendente">Pendente</option>
+              <option value="pago">Pago</option>
+              <option value="cancelado">Cancelado</option>
+            </select>
+          </div>
+          <div>
+            <label for="filterFrom">De</label>
+            <input id="filterFrom" class="input" type="date">
+          </div>
+          <div>
+            <label for="filterTo">Até</label>
+            <input id="filterTo" class="input" type="date">
+          </div>
+        </div>
+
+        <button id="clearFilters" class="btn-ghost filters-clear">Limpar filtros</button>
+        <p id="salesMsg" class="muted"></p>
+        <div id="salesList" class="list"></div>
+      </div>
+
       <!-- Páginas em breve -->
       <div id="pageSoon" class="hidden">
         <h1 id="soonTitle" class="greeting"></h1>
@@ -115,6 +160,54 @@
     </div>
   </div>
 
-  <script src="dashboard.js?v=3"></script>
+  <!-- Janela: nova / editar venda -->
+  <div id="saleModal" class="modal hidden">
+    <div class="modal-box">
+      <h2 id="saleModalTitle">Nova venda</h2>
+      <p id="saleFormMsg" class="form-msg"></p>
+
+      <label for="saleClient">Cliente *</label>
+      <select id="saleClient" class="input"></select>
+
+      <label for="saleService">Serviço contratado *</label>
+      <input id="saleService" class="input" type="text" autocomplete="off" list="serviceOptions" placeholder="Ex.: Logotipo, Post para Instagram">
+      <datalist id="serviceOptions"></datalist>
+
+      <label for="saleAmount">Valor (R$) *</label>
+      <input id="saleAmount" class="input" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00">
+
+      <label for="saleDate">Data *</label>
+      <input id="saleDate" class="input" type="date">
+
+      <label for="saleMethod">Forma de pagamento</label>
+      <select id="saleMethod" class="input">
+        <option value="">Não informada</option>
+        <option value="Pix">Pix</option>
+        <option value="Dinheiro">Dinheiro</option>
+        <option value="Cartão de crédito">Cartão de crédito</option>
+        <option value="Cartão de débito">Cartão de débito</option>
+        <option value="Transferência">Transferência</option>
+        <option value="Boleto">Boleto</option>
+        <option value="Outro">Outro</option>
+      </select>
+
+      <label for="saleStatus">Status do pagamento</label>
+      <select id="saleStatus" class="input">
+        <option value="pendente">Pendente</option>
+        <option value="pago">Pago</option>
+        <option value="cancelado">Cancelado</option>
+      </select>
+
+      <label for="saleNotes">Observações</label>
+      <textarea id="saleNotes" class="input" rows="3"></textarea>
+
+      <div class="modal-actions">
+        <button id="saleCancel" class="btn-ghost">Cancelar</button>
+        <button id="saleSave" class="btn-orange">Salvar</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="dashboard.js?v=4"></script>
 </body>
 </html>
