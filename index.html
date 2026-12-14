@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Oliveira Design</title>
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=3">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 </head>
 <body>
@@ -18,8 +18,8 @@
       <p id="loginMsg" class="msg"></p>
 
       <div class="field">
-        <label for="email">E-mail</label>
-        <input id="email" type="email" autocomplete="email" placeholder="seu@email.com">
+        <label for="email">Nome</label>
+        <input id="email" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" placeholder="Seu nome">
       </div>
 
       <div class="field">
@@ -29,27 +29,24 @@
       </div>
 
       <button id="loginBtn" class="btn">Entrar</button>
-      <button id="forgotBtn" class="link">Esqueci minha senha</button>
+      <button id="forgotBtn" class="link hidden">Esqueci minha senha</button>
     </div>
   </section>
 
-  <!-- TELA 2: PEDIR O NOME -->
+  <!-- TELA 2: não é mais usada (mantida escondida) -->
   <section id="nameView" class="center hidden">
     <div class="box">
       <img src="IMG_8397.png" alt="Oliveira Design" class="logo">
       <p class="sub">Qual é o seu nome?</p>
-
       <p id="nameMsg" class="msg"></p>
-
       <div class="field">
         <label for="nameInput">Nome</label>
         <input id="nameInput" type="text" autocomplete="off" placeholder="Digite seu nome">
       </div>
-
       <button id="nameBtn" class="btn">Continuar</button>
     </div>
   </section>
 
-  <script src="script.js?v=2"></script>
+  <script src="script.js?v=3"></script>
 </body>
 </html>
